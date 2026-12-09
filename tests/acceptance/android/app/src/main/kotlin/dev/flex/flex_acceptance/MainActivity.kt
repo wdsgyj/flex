@@ -17,11 +17,26 @@ class MainActivity : FlutterActivity() {
     private var secondaryOwner: Deferred<BootstrapContext>? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
+        if (intent.getBooleanExtra("flexDmE2E", false)) {
+            DmAcceptance.install()
+            super.onCreate(savedInstanceState)
+            return
+        }
         if (intent.getBooleanExtra("flexBenchmark", false)) {
             super.onCreate(savedInstanceState)
             // Keep this test Activity visible while sampling on physical devices.
             // This flag ends with the Activity; device sleep settings are untouched.
             window.addFlags(android.view.WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+            if (android.os.Build.VERSION.SDK_INT >= 27) {
+                setShowWhenLocked(true)
+                setTurnScreenOn(true)
+            } else {
+                @Suppress("DEPRECATION")
+                window.addFlags(
+                    android.view.WindowManager.LayoutParams.FLAG_SHOW_WHEN_LOCKED or
+                        android.view.WindowManager.LayoutParams.FLAG_TURN_SCREEN_ON
+                )
+            }
             return
         }
         AcceptanceBootstrap.awaitReady()
@@ -62,6 +77,7 @@ class MainActivity : FlutterActivity() {
     }
 
     override fun onDestroy() {
+        if (intent.getBooleanExtra("flexBenchmark", false)) RpcBenchmark.close(applicationContext)
         primaryOwner?.let { owner -> scope.launch { owner.await().close() } }
         secondaryOwner?.let { owner -> scope.launch { owner.await().close() } }
         second?.destroy()

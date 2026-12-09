@@ -10,6 +10,7 @@ import 'package:flex_bootstrap/flex_bootstrap.dart';
 Future<String> runPeer(String path) async {
   final flex = Flex(libraryPath: path);
   final binding = BootstrapBinding(libraryPath: path);
+  if (Platform.isAndroid) await checkAndroidJni(flex);
   final stop = Completer<void>();
   final flutter = await flex.lookup('flutter.e2e');
   await flex.register('dm.e2e', (call) async {
@@ -39,7 +40,10 @@ Future<String> runPeer(String path) async {
         throw FlexRpcFailure.unknownMethod;
     }
   });
-  final args = flex.buildMap((b) => b.putString('origin', 'dm'));
+  final args = flex.buildMap((b) {
+    b.putString('origin', 'dm');
+    b.putBool('jniChecked', Platform.isAndroid);
+  });
   final echoed = await flutter.call('async', args);
   if (echoed.getString('origin').toString() != 'dm') {
     throw StateError('Flutter response changed DM arguments');
@@ -48,4 +52,34 @@ Future<String> runPeer(String path) async {
   await stop.future;
   await flex.close();
   return 'done';
+}
+
+// Runs on DM's pinned native root thread, already attached by the host.
+Future<void> checkAndroidJni(Flex flex) async {
+  final connection = await flex.lookup('kotlin.dm');
+  final args = flex.buildMap((b) => b.putInt64('n', 42));
+  final identity = await connection.call('identity', args);
+  if (identity.getString('thread').toString() != 'flex-dm-root') {
+    throw StateError('Kotlin handler left the DM root thread');
+  }
+  final tid = identity.getInt64('tid');
+  // Exercise warmed callbacks, error recovery, and return from Dart suspension.
+  for (var i = 0; i < 2000; i++) {
+    final value = connection.call('echo', args);
+    if (value is Future<FlexMap> || value.getInt64('n') != 42) {
+      throw StateError('Inline JNI callback became asynchronous');
+    }
+  }
+  try {
+    await connection.call('failure', args);
+    throw StateError('Expected Kotlin failure');
+  } on FlexRpcFailure catch (error) {
+    if (error.code != 36 || !error.message.contains('DM Kotlin exception')) {
+      rethrow;
+    }
+  }
+  await Future<void>.delayed(const Duration(milliseconds: 5));
+  if ((await connection.call('identity', args)).getInt64('tid') != tid) {
+    throw StateError('DM root executor changed threads');
+  }
 }

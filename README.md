@@ -55,15 +55,17 @@ python3 scripts/benchmark_data.py all
 python3 scripts/benchmark_rpc.py --runs 3 --profile
 python3 scripts/benchmark_mobile.py ios --runs 3
 python3 scripts/benchmark_mobile.py android --runs 3
-# macOS 同进程 DM VM ↔ Flutter VM；显式使用已有 DM SDK
+# 同进程 DM VM ↔ Flutter VM；显式使用已有 DM SDK
 python3 scripts/verify_dm.py --dm-sdk /path/to/dart-sdk
+python3 scripts/verify_dm_android.py --dm-sdk /path/to/dart-sdk --device <adb-serial>
+python3 scripts/check_android_jni.py --device <adb-serial>
 python3 scripts/release.py
 python3 scripts/release.py --verify build/release/flex-1.0.0.tar.gz
 ```
 
 `packages/dart` 是纯 Dart package，没有 Flutter plugin 或 MethodChannel。示例 App 自行链接原生库并管理 Engine 上下文。
 
-DM↔Flutter 已在 macOS arm64 Release 沙箱 App 中通过：DM Dart 3.14.2 与 Flutter Dart 3.9.2 为同进程独立 VM，共用一份 Rust Core。覆盖双向/回调、256 KiB 数据、并发、取消/期限和 DM 正常关闭后 Flutter/保留数据存续。测试驱动仅使用指定 SDK 的 internal session ABI 8，DM 符号隐藏且动态库保留到进程退出；不代表移动端或强制卸载验收。脚本仅保留最新 App 与匹配符号，不修改 DM 工程。
+DM↔Flutter 已在 macOS arm64 Release 沙箱 App 和 Android arm64 真机中通过：DM Dart 3.14.2 与 Flutter Dart 3.9.2 为同进程独立 VM，共用一份 Rust Core。覆盖双向/回调、256 KiB 数据、并发、取消/期限和 DM 正常关闭后 Flutter/保留数据存续。测试驱动仅使用指定 SDK 的 internal session ABI 8，DM 符号隐藏且动态库保留到进程退出；Android 另验证 root 线程预先附着 JNI、连续同步 Kotlin 调用和异常恢复；不代表 iOS DM 或强制卸载验收。脚本仅保留最新 App 与匹配符号，不修改 DM 工程。
 
 原生产物由脚本生成；Apple 构建需要 arm64 Mac/Xcode/CocoaPods，Android 需要 SDK/NDK 与 Gradle。CI 使用相同脚本；Android 运行测试可使用 arm64 模拟器；临时 AVD 脚本要求已安装 API 36 google_apis_playstore arm64-v8a 镜像。
 

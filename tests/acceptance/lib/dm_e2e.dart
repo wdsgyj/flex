@@ -23,7 +23,9 @@ Future<void> expectFailure(int code, FutureOr<FlexMap> Function() call) async {
 Future<void> dmE2e(String corePath) async {
   final directory = File(Platform.resolvedExecutable).parent.parent;
   final library = DynamicLibrary.open(
-    '${directory.path}/Frameworks/libflex_dm_test.dylib',
+    Platform.isAndroid
+        ? 'libflex_dm_test.so'
+        : '${directory.path}/Frameworks/libflex_dm_test.dylib',
   );
   final start = library
       .lookupFunction<
@@ -43,7 +45,7 @@ Future<void> dmE2e(String corePath) async {
 
   final binding = BootstrapBinding();
   final host = await binding.command(
-    1,
+    Platform.isAndroid ? 8 : 1,
     input: {
       'realm': 'dm.flutter.e2e',
       'role': 'host',
@@ -67,6 +69,11 @@ Future<void> dmE2e(String corePath) async {
         );
         return call.args;
       case 'dmReady':
+        if (Platform.isAndroid) {
+          check(call.args.getBool('jniChecked'), 'DM JNI validation missing');
+          // ignore: avoid_print
+          print('FLEX_DM_JNI_PASS');
+        }
         ready.complete();
         return call.args;
       default:
@@ -161,7 +168,11 @@ Future<void> dmE2e(String corePath) async {
   final snapshot = (await binding.command(8)).data as Map;
   check((snapshot['rpc'] as Map)['requests'] == 0, 'RPC request leak');
   check((snapshot['rpc'] as Map)['connections'] == 0, 'RPC connection leak');
-  await binding.command(7, handle: host.handle);
+  if (Platform.isAndroid) {
+    await FlexRuntime().shutdown();
+  } else {
+    await binding.command(7, handle: host.handle);
+  }
   // ignore: avoid_print
   print('FLEX_DM_E2E_PASS');
 }

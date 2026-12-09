@@ -8,6 +8,7 @@
 python3 scripts/verify.py core
 python3 scripts/verify.py apple
 python3 scripts/verify.py android
+python3 scripts/check_android_jni.py --device <ADB序列号>
 python3 scripts/build_acceptance.py apple
 python3 scripts/build_acceptance.py android
 python3 scripts/smoke_app.py macos

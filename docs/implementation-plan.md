@@ -208,3 +208,5 @@ P0～P9 验收已覆盖 Rust fmt/Clippy/test、独立 wire 互通、三语言契
 Runtime 资源配置已统一为初始化 `resources`（81 项，逐项注释见 `config/runtime.example.jsonc`）；三语言消费同一 Core 配置，只接受统一输入并支持提高默认上限。保留低配额/恢复、初始化回滚、线程与队列、深层/大对象/长方法及跨 isolate 验收。
 
 三语言 `buildMap/buildList(initialCapacity = 256)` 已支持单次初始容量预留；统一容量入口直接首次分配。配套边界/配额与扩容正确性测试，性能基准新增 92 行容量对照。
+
+Android JNI 已改为线程生命周期复用 attachment；同步 native handler 保留调用线程直接执行。Android 真机 DM/Flutter 双 VM 与同步 Kotlin handler、ART 异常/重入/线程退出测试通过；macOS 双 VM及三平台常规 App 回归通过。事件循环适配由宿主 executor 决定，不强制引入线程切换；见 [RPC API](rpc-api.md)。

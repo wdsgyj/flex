@@ -62,6 +62,10 @@ Kotlin 调用 Job 取消立即停止本地等待并通知 Rust，抛出 Cancella
 
 默认 native handler 在调用线程进入，允许并发和重入；不隐式切主线程。Dart handler 始终投递到注册所在 isolate。同步 native handler 不得阻塞等待当前 isolate 的回调。Native 完成通知应快速返回，耗时 continuation 自行调度。超时不能抢占正在执行的同步 handler。
 
+Android 通知复用线程已有的 JNI attachment；未附着的原生线程首次通知时以 daemon 附着，由 TLS 在线程退出时解除，不逐次 attach/detach。每次回调建立局部引用 frame 并清理 Java 异常，不跨线程保存 JNIEnv。DM 宿主在固定 root 线程启动 session 前附着、完成 VM 清理后再解除；JVM 已附着的线程保留原有归属。可运行的宿主示例见 `tests/dm/host.cc`，不修改外部 DM SDK。
+
+事件循环属于宿主 executor 的选择。Android 的 `ALooper` 不等于 `android.os.Looper`，单独 prepare 不能支持 Kotlin Handler；需要 Handler 时可让 DM executor 驻留 HandlerThread，wake 用 Handler.post，pump 始终回到同一线程。Apple 可用 CFRunLoopSource/Dispatch 唤醒固定 executor；Swift actor 的隔离仍遵循语言规则。此选择适用于宿主可控的 DM executor，不能据此迁移 Flutter Engine 管理的 root 线程。两者都不能自动消除指定其他线程/actor 的切换，亦不能通过阻塞或嵌套循环等待 Dart 回调。当前保留调用线程直接进入同步 native handler 的路径，不自动绑定 UI 线程。
+
 注册与发现异步。不存在的名称立即失败；lookup 成功也不保证调用时仍可用。撤销停止新调用，已投递的调用可以完成；旧 Connection 不绑定同名替代服务。`Flex.close()` 结束该接入的服务和待完成调用，已取得的 Map/子视图仍可读取。Native 宿主在其通信作用域结束时调用 close；Dart isolate 退出由内部监视器清理。
 
 `FlexRpcFailure` 提供 `code`、`message`、`remoteStackTrace`。普通同步/异步 handler 异常转为 36 HandlerFailure，并传递异常原因和调用栈；显式抛出 FlexRpcFailure 保留错误码与自定义原因。转发已经收到的错误保留原始远端栈，不用当前转发点替换；本地捕获栈仍由调用方语言管理。Dart 的 `toString`、Kotlin 的异常打印和 Swift 的 `description` 包含远端栈。
@@ -89,7 +93,7 @@ Swift：`throw FlexRpcFailure(9001, message: "余额不足")`；Kotlin：`throw 
 
 Native 使用进程存续的 C/JNI trampoline 和数字标识；Dart 使用 `Dart_PostCObject` 投递关闭安全的端口。没有跨 ABI 保存语言对象裸指针。撤销通知等到已投递调用取得 handler 后才移除绑定；上下文关闭会使 pending 调用以 ContextClosed 结束。一次 Core 期限 worker 管理所有请求。
 
-多 Engine 及 macOS 同进程 DM↔Flutter 独立 VM 已验收；每 Context 独立保存通知入口与端口，相同端口号另有 native 契约测试。DM 测试先 close 并结束请求，再关闭其 VM，动态库保留到进程退出；强制关闭/卸载仍需宿主解绑及通知屏障，不能从本测试推导通用安全性。具体边界见[独立 Dart VM](detailed-design.md#83-独立-dart-vm-与-dm-接入)。
+多 Engine 及 Android/macOS 同进程 DM↔Flutter 独立 VM 已验收；每 Context 独立保存通知入口与端口，相同端口号另有 native 契约测试。DM 测试先 close 并结束请求，再关闭其 VM，动态库保留到进程退出；强制关闭/卸载仍需宿主解绑及通知屏障，不能从本测试推导通用安全性。具体边界见[独立 Dart VM](detailed-design.md#83-独立-dart-vm-与-dm-接入)。
 
 消息复用数据 Core 的不可变 Owner，数据寿命独立于请求。根 Map 直接传递视图；语言中的嵌套 Map 作为独立 RPC 根发送时，当前实现可能重新编码。不承诺复制次数、回收时机或归还 OS 的行为。
 

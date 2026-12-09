@@ -17,6 +17,12 @@ internal object RpcBenchmark {
     private var flex: Flex? = null
     private var reverse: dev.flex.runtime.FlexConnection? = null
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
+    private var service: android.content.ServiceConnection? = null
+
+    fun close(context: android.content.Context) {
+        service?.let { context.unbindService(it) }
+        service = null
+    }
 
     fun install(engine: FlutterEngine, trial: Int, context: android.content.Context) {
         val messenger = engine.dartExecutor.binaryMessenger
@@ -58,7 +64,18 @@ internal object RpcBenchmark {
                         call.args
                     } else reverse!!.call("echo", call.args)
                 }
-                context.startService(
+                // Binding owns only test service lifetime. Payloads still use Flex RPC,
+                // never Binder. Started-only services can be stopped behind keyguard.
+                val connection =
+                    object : android.content.ServiceConnection {
+                        override fun onServiceConnected(
+                            name: android.content.ComponentName,
+                            binder: android.os.IBinder,
+                        ) {}
+
+                        override fun onServiceDisconnected(name: android.content.ComponentName) {}
+                    }
+                val intent =
                     android.content
                         .Intent(context, RemoteRpcService::class.java)
                         .putExtra(
@@ -66,7 +83,14 @@ internal object RpcBenchmark {
                             JSONObject(config.toString()).put("role", "client").toString(),
                         )
                         .putExtra("benchmark", true)
+                check(
+                    context.bindService(
+                        intent,
+                        connection,
+                        android.content.Context.BIND_AUTO_CREATE,
+                    )
                 )
+                service = connection
             } catch (error: Throwable) {
                 android.util.Log.e("FlexAcceptance", "FLEX_BENCHMARK_FAIL", error)
             }

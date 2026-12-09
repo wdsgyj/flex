@@ -19,8 +19,9 @@ import 'dm_e2e.dart' show dmE2e;
 import 'package:flex_bootstrap/flex_bootstrap.dart';
 
 // Only the independent-VM test host receives a concrete image path.
-String dmCorePath() =>
-    '${File(Platform.resolvedExecutable).parent.path}/../Frameworks/FlexRuntime.framework/FlexRuntime';
+String dmCorePath() => Platform.isAndroid
+    ? 'libflex_runtime.so'
+    : '${File(Platform.resolvedExecutable).parent.path}/../Frameworks/FlexRuntime.framework/FlexRuntime';
 
 Future<T> eventually<T>(Future<T> Function() action) async {
   Object? error;

@@ -24,7 +24,10 @@ class RemoteRpcService : Service() {
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?) = null
+    override fun onBind(intent: Intent?): android.os.IBinder {
+        onStartCommand(intent, 0, 0)
+        return android.os.Binder()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!running.compareAndSet(false, true)) return START_NOT_STICKY

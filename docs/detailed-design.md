@@ -449,7 +449,9 @@ DM 公开扩展允许宿主直接使用 Dart API 创建独立 isolate/group，�
 
 2026-12-09，scripts/verify_dm.py 在 macOS arm64 Release 沙箱 App 通过真实独立双 VM 验收：DM Dart 3.14.2 / Flutter Dart 3.9.2，校验同 PID、同 Core instance、不同 PostCObject 地址。覆盖双向及嵌套回调、Unicode/嵌套 Map/256 KiB 字节、32 并发、未知方法、取消/期限、关闭未完成请求、旧 Connection 失效、DM 正常关闭 VM 后 Flutter 和保留子视图存续，以及请求/连接归零。发布到最终路径后再次运行通过。
 
-测试宿主仅消费现有 DM SDK 的 internal session ABI 8 来启动/泵送其独立 VM；DM 静态归档重链接为测试动态库，仅导出三个测试入口，VM 符号全部隐藏。DM 先 close Flex、完成请求再关闭 session/VM，库保持装载到进程退出；未修改 DM 工程。runtime/tests/rpc_vm.rs 另以 native 入口覆盖相同端口号。待补通用 attachment/退出屏障竞争、DM VM 重建/强制退出/卸载及移动端组合；macOS 有限用例不代表任意两个 VM/系统版本的全局状态均可共存。
+Android 真机通过 `scripts/verify_dm_android.py --dm-sdk <SDK目录>` 验收相同双 VM 场景；测试宿主在 root 启动前以 `flex-dm-root` 附着 JNI，验证 2000 次同步 Kotlin echo、异常恢复及挂起后的线程身份。`scripts/check_android_jni.py --device SERIAL` 直接执行生产通知代码，覆盖 JVM 已附着线程、12 个原生线程的 60037 次通知、重入、Java 异常及 TLS 退出回收。两项脚本不修改外部 DM 工程。
+
+测试宿主仅消费现有 DM SDK 的 internal session ABI 8 来启动/泵送其独立 VM；DM 静态归档重链接为测试动态库，仅导出三个测试入口，VM 符号全部隐藏。DM 先 close Flex、完成请求再关闭 session/VM，库保持装载到进程退出；未修改 DM 工程。runtime/tests/rpc_vm.rs 另以 native 入口覆盖相同端口号。待补通用 attachment/退出屏障竞争、DM VM 重建/强制退出/卸载及 iOS DM 组合；现有有限用例不代表任意两个 VM/系统版本的全局状态均可共存。
 
 ## 9. 内存与资源管理
 
@@ -622,7 +624,7 @@ for (final r in page.sources.single.resources) {
 - 共享头文件可用 cbindgen 生成；结构使用明确整数宽度、长度与 `repr(C)`，复杂对象使用内部不透明 handle。跨 ABI 分配的数据由 Core 对应入口管理，不让各语言自行调用不同分配器释放。
 - 对外入口使用 `extern "C"`，以固定、无改编名称导出；Rust 2024 edition 使用 `#[unsafe(no_mangle)]` 等相应写法。该属性不能替代链接器导出清单和最终产物检查。
 - 普通失败转为状态码与错误结构，禁止 Rust panic 或外语异常跨 ABI 展开。unwind 构建在可捕获边界使用 catch_unwind 并转换为内部错误；abort 构建的 panic 会终止进程，不能宣称可以转换所有 panic。不得在无效内部状态下继续处理请求。
-- native 线程保存 JavaVM 但不跨线程复用 JNIEnv；进入 Kotlin handler 时按需附着当前线程。不得持有 Core 全局锁进入外语 handler，避免回调重入死锁。
+- native 线程保存 JavaVM 但不跨线程复用 JNIEnv；已有 attachment 直接复用，首次通知的 daemon attachment 保留到线程退出，每次回调使用独立局部引用 frame 并清理异常。DM 宿主固定 root 线程可在 session 启动前附着，VM 清理后再解除，仅解除自身拥有的 attachment。不得持有 Core 全局锁进入外语 handler，避免回调重入死锁。
 - 动态库在 App 进程存活期间保持装载，不随单个 Engine、isolate 或语言包装对象销毁而卸载，避免悬空回调和 finalizer。各绑定内部检查 ABI 版本与 Core 实例标识，确保复用相同实例，不把此检查暴露到业务 API。
 
 ### 13.2 iOS/macOS 动态库与符号保留
