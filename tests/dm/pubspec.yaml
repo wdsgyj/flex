@@ -1,0 +1,13 @@
+name: flex_dm_acceptance
+publish_to: none
+environment:
+  sdk: '>=3.14.0 <4.0.0'
+dependencies:
+  flex_bootstrap:
+    path: ../../packages/dart
+dart_mobile:
+  libraries:
+    - library: lib/peer.dart
+      exports:
+        flex.peer:
+          function: runPeer

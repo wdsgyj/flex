@@ -1,0 +1,10 @@
+{
+  "version": 1,
+  "encoding": "typed operations; not a FlexBuffers wire file",
+  "samples": [
+    {"id":"nested","build":[["putString","name","Alice"],["putInt64","health","100"],["putNull","empty"],["putList","tags",[["addString","online"],["addMap",[["putBool","active",true]]]]]],"read":[["getString","name","Alice"],["getInt64","health","100"],["containsKey","empty",true],["isNull","empty",true],["getString","absent","MissingKey"],["getInt64","empty","TypeMismatch"]]},
+    {"id":"keys","keys":["","a","aa","A","é","é","设置","😀"],"matching":"exact-utf8-no-normalization","invalid":["U+0000","unpaired-surrogate"]},
+    {"id":"int64","values":["-9223372036854775808","0","9223372036854775807"],"outside":"InvalidData"},
+    {"id":"duplicate","build":[["putInt64","x","1"],["putInt64","x","2"]],"error":"DuplicateKey"}
+  ]
+}

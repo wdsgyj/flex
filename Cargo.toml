@@ -1,0 +1,19 @@
+[workspace]
+members = ["runtime"]
+resolver = "3"
+
+[workspace.package]
+edition = "2024"
+rust-version = "1.100"
+
+[workspace.dependencies]
+getrandom = "0.2.17"
+libc = "0.2.189"
+socket2 = "0.6.5"
+tokio = { version = "1.53.1", features = ["rt", "net", "io-util", "time", "sync", "macros"] }
+
+[profile.release]
+lto = "fat"
+opt-level = "z"
+codegen-units = 1
+debug = 1

@@ -1,0 +1,196 @@
+{
+  "version": 1,
+  "keys": [
+    "",
+    "a",
+    "aa",
+    "aaa",
+    "ab",
+    "A",
+    "aA",
+    "é",
+    "é",
+    "设置",
+    "😀",
+    "a😀",
+    "a设置",
+    "",
+    "",
+    "߿",
+    "ࠀ",
+    "퟿",
+    "",
+    "￿",
+    "𐀀",
+    "􏿿",
+    "👨‍👩‍👧‍👦",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxa",
+    "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxb"
+  ],
+  "queries": [
+    {
+      "key": "",
+      "value": 0
+    },
+    {
+      "key": "a",
+      "value": 1
+    },
+    {
+      "key": "aa",
+      "value": 2
+    },
+    {
+      "key": "aaa",
+      "value": 3
+    },
+    {
+      "key": "ab",
+      "value": 4
+    },
+    {
+      "key": "A",
+      "value": 5
+    },
+    {
+      "key": "aA",
+      "value": 6
+    },
+    {
+      "key": "é",
+      "value": 7
+    },
+    {
+      "key": "é",
+      "value": 8
+    },
+    {
+      "key": "设置",
+      "value": 9
+    },
+    {
+      "key": "😀",
+      "value": 10
+    },
+    {
+      "key": "a😀",
+      "value": 11
+    },
+    {
+      "key": "a设置",
+      "value": 12
+    },
+    {
+      "key": "",
+      "value": 13
+    },
+    {
+      "key": "",
+      "value": 14
+    },
+    {
+      "key": "߿",
+      "value": 15
+    },
+    {
+      "key": "ࠀ",
+      "value": 16
+    },
+    {
+      "key": "퟿",
+      "value": 17
+    },
+    {
+      "key": "",
+      "value": 18
+    },
+    {
+      "key": "￿",
+      "value": 19
+    },
+    {
+      "key": "𐀀",
+      "value": 20
+    },
+    {
+      "key": "􏿿",
+      "value": 21
+    },
+    {
+      "key": "👨‍👩‍👧‍👦",
+      "value": 22
+    },
+    {
+      "key": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxa",
+      "value": 23
+    },
+    {
+      "key": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxb",
+      "value": 24
+    },
+    {
+      "key": "b",
+      "error": 23
+    },
+    {
+      "key": "aaaa",
+      "error": 23
+    },
+    {
+      "key": "a😀x",
+      "error": 23
+    },
+    {
+      "key": "e",
+      "error": 23
+    },
+    {
+      "key": "è",
+      "error": 23
+    },
+    {
+      "key": "设",
+      "error": 23
+    },
+    {
+      "key": "😀x",
+      "error": 23
+    },
+    {
+      "key": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "error": 23
+    },
+    {
+      "key": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxc",
+      "error": 23
+    }
+  ],
+  "invalid_utf16": [
+    [
+      0
+    ],
+    [
+      97,
+      0
+    ],
+    [
+      55296
+    ],
+    [
+      56320
+    ],
+    [
+      55296,
+      33
+    ],
+    [
+      97,
+      56320
+    ],
+    [
+      55296,
+      55296
+    ]
+  ],
+  "matching": "exact UTF-8 bytes; no normalization"
+}

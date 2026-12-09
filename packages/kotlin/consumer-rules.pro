@@ -1,0 +1,2 @@
+-keep class dev.flex.runtime.NativeBridge { *; }
+-keep class dev.flex.runtime.FlexFailure { public <init>(int); }

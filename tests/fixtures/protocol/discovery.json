@@ -1,0 +1,22 @@
+[
+  {
+    "major": 0,
+    "hex": "002b0100002a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a746573742e617070",
+    "expected": 8
+  },
+  {
+    "major": 1,
+    "hex": "002b0100012a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a746573742e617070",
+    "expected": 0
+  },
+  {
+    "major": 2,
+    "hex": "002b0100022a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a746573742e617070",
+    "expected": 8
+  },
+  {
+    "major": 65535,
+    "hex": "002b01ffff2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a2a746573742e617070",
+    "expected": 8
+  }
+]

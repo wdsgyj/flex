@@ -1,0 +1,647 @@
+{
+  "producer": {
+    "name": "flatbuffers",
+    "version": "25.12.19",
+    "license": "Apache-2.0",
+    "url": "https://files.pythonhosted.org/packages/e8/2d/d2a548598be01649e2d46231d151a6c56d10b964d94043a335ae56ea2d92/flatbuffers-25.12.19-py2.py3-none-any.whl",
+    "sha256": "7634f50c427838bb021c2d66a3d1168e9d199b0607e6329399f04846d42e20b4"
+  },
+  "cases": [
+    {
+      "file": "empty.flex",
+      "sha256": "563b153ae658ec3c273e133aed5370735f2f0dd5323aec731abcf8b3c2def46a",
+      "value": [
+        "m",
+        []
+      ]
+    },
+    {
+      "file": "nested.flex",
+      "sha256": "dfb9b3fa39c58d4df2abc1d6beeda2d36b7c0bebee012807b604a89d2ba1970c",
+      "value": [
+        "m",
+        [
+          [
+            "name",
+            [
+              "s",
+              "Alice\u0000你好😀"
+            ]
+          ],
+          [
+            "health",
+            [
+              "i",
+              100
+            ]
+          ],
+          [
+            "empty",
+            [
+              "n"
+            ]
+          ],
+          [
+            "tags",
+            [
+              "l",
+              [
+                [
+                  "s",
+                  "online"
+                ],
+                [
+                  "m",
+                  [
+                    [
+                      "active",
+                      [
+                        "b",
+                        true
+                      ]
+                    ]
+                  ]
+                ],
+                [
+                  "l",
+                  []
+                ],
+                [
+                  "m",
+                  []
+                ]
+              ]
+            ]
+          ],
+          [
+            "blob",
+            [
+              "x",
+              [
+                0,
+                127,
+                128,
+                255
+              ]
+            ]
+          ],
+          [
+            "negative",
+            [
+              "f",
+              -0.0
+            ]
+          ],
+          [
+            "float",
+            [
+              "f",
+              1.5
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "keys.flex",
+      "sha256": "c2e0a7fe6a55311a9f1b4377ae302e96c5b97bbd31422613c5519477013d69d7",
+      "value": [
+        "m",
+        [
+          [
+            "",
+            [
+              "i",
+              0
+            ]
+          ],
+          [
+            "a",
+            [
+              "i",
+              1
+            ]
+          ],
+          [
+            "aa",
+            [
+              "i",
+              2
+            ]
+          ],
+          [
+            "A",
+            [
+              "i",
+              3
+            ]
+          ],
+          [
+            "é",
+            [
+              "i",
+              4
+            ]
+          ],
+          [
+            "é",
+            [
+              "i",
+              5
+            ]
+          ],
+          [
+            "设置",
+            [
+              "i",
+              6
+            ]
+          ],
+          [
+            "😀",
+            [
+              "i",
+              7
+            ]
+          ],
+          [
+            "a😀",
+            [
+              "i",
+              8
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "int-1.flex",
+      "sha256": "146dd0ee4ec993129f49efaeeca92633f79bf1656206a33ee31857dc496c4f84",
+      "value": [
+        "m",
+        [
+          [
+            "min",
+            [
+              "i",
+              -128
+            ]
+          ],
+          [
+            "max",
+            [
+              "i",
+              127
+            ]
+          ],
+          [
+            "typed",
+            [
+              "il",
+              [
+                -128,
+                0,
+                127
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "int-2.flex",
+      "sha256": "e22519c3ba089a6c009b6d8459af0c265cc9cae33cd4d44ef57ae61aff55d6ab",
+      "value": [
+        "m",
+        [
+          [
+            "min",
+            [
+              "i",
+              -32768
+            ]
+          ],
+          [
+            "max",
+            [
+              "i",
+              32767
+            ]
+          ],
+          [
+            "typed",
+            [
+              "il",
+              [
+                -32768,
+                0,
+                32767
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "int-4.flex",
+      "sha256": "8849f35df1c4ea72360738b1692f958f1a78d76780b2e876446952147e88b798",
+      "value": [
+        "m",
+        [
+          [
+            "min",
+            [
+              "i",
+              -2147483648
+            ]
+          ],
+          [
+            "max",
+            [
+              "i",
+              2147483647
+            ]
+          ],
+          [
+            "typed",
+            [
+              "il",
+              [
+                -2147483648,
+                0,
+                2147483647
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "int-8.flex",
+      "sha256": "21dc3c2e3157e68c49bc917e64af7a71b8b08cc010fcdb3e2896b77d840c8791",
+      "value": [
+        "m",
+        [
+          [
+            "min",
+            [
+              "i",
+              -9223372036854775808
+            ]
+          ],
+          [
+            "max",
+            [
+              "i",
+              9223372036854775807
+            ]
+          ],
+          [
+            "typed",
+            [
+              "il",
+              [
+                -9223372036854775808,
+                0,
+                9223372036854775807
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "float-4.flex",
+      "sha256": "1434c5373925d014faabb6acf25db14b4ee03e5357387860b270efc41bb13ee5",
+      "value": [
+        "m",
+        [
+          [
+            "f",
+            [
+              "f",
+              -1.5
+            ]
+          ],
+          [
+            "typed",
+            [
+              "fl",
+              [
+                -0.0,
+                1.5,
+                -3.25
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "float-8.flex",
+      "sha256": "96065d8beb99e9de70c3cc2a0616e810f6c7c7d72c0a181297574eb7aa7d61c3",
+      "value": [
+        "m",
+        [
+          [
+            "f",
+            [
+              "f",
+              -1.5
+            ]
+          ],
+          [
+            "typed",
+            [
+              "fl",
+              [
+                -0.0,
+                1.5,
+                -3.25
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "typed-empty.flex",
+      "sha256": "0d70de8046d8aaa4b4ae216760ad2918a101435b6f43c43524733382bf0b0958",
+      "value": [
+        "m",
+        [
+          [
+            "ints",
+            [
+              "il",
+              []
+            ]
+          ],
+          [
+            "floats",
+            [
+              "fl",
+              []
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "fixed-2.flex",
+      "sha256": "e3df6ed324cf19de211386740a8468ce51d6661ea3d0782531468ae76f283124",
+      "value": [
+        "m",
+        [
+          [
+            "ints",
+            [
+              "il",
+              [
+                -2,
+                -1
+              ]
+            ]
+          ],
+          [
+            "floats",
+            [
+              "fl",
+              [
+                0.5,
+                1.5
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "fixed-3.flex",
+      "sha256": "069233160f06c93dcb1aa097794632b6283f5160bd2d8be2557376bfff44aba5",
+      "value": [
+        "m",
+        [
+          [
+            "ints",
+            [
+              "il",
+              [
+                -3,
+                -2,
+                -1
+              ]
+            ]
+          ],
+          [
+            "floats",
+            [
+              "fl",
+              [
+                0.5,
+                1.5,
+                2.5
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "fixed-4.flex",
+      "sha256": "e9e514591f45e4ad1178a5b042310fcaa8813706df40a913881312e4744b2ec1",
+      "value": [
+        "m",
+        [
+          [
+            "ints",
+            [
+              "il",
+              [
+                -4,
+                -3,
+                -2,
+                -1
+              ]
+            ]
+          ],
+          [
+            "floats",
+            [
+              "fl",
+              [
+                0.5,
+                1.5,
+                2.5,
+                3.5
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "indirect-1.flex",
+      "sha256": "00bc0897e24193ba688c2c88ac59ac78c975a7659803b602eb3f9bb20620a3ce",
+      "value": [
+        "m",
+        [
+          [
+            "int",
+            [
+              "i",
+              -42
+            ]
+          ],
+          [
+            "float",
+            [
+              "f",
+              2.5
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "indirect-2.flex",
+      "sha256": "08d276e602d3a890d996df46d555bccbc03a8f7242d33092c0f0766ae0bbaf95",
+      "value": [
+        "m",
+        [
+          [
+            "int",
+            [
+              "i",
+              -42
+            ]
+          ],
+          [
+            "float",
+            [
+              "f",
+              2.5
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "indirect-4.flex",
+      "sha256": "395533187e2fcc1ead802a2205736837bd652e1bee7fefb16a3ffe21335d2ce5",
+      "value": [
+        "m",
+        [
+          [
+            "int",
+            [
+              "i",
+              -42
+            ]
+          ],
+          [
+            "float",
+            [
+              "f",
+              2.5
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "indirect-8.flex",
+      "sha256": "2088563d1eb2369051791725c169890882dc8cf6e47db9b25b15e84d63034098",
+      "value": [
+        "m",
+        [
+          [
+            "int",
+            [
+              "i",
+              -42
+            ]
+          ],
+          [
+            "float",
+            [
+              "f",
+              2.5
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "offset-2.flex",
+      "sha256": "daffbc7a24cd25f126dd79392f18a978a9b71db4835a3d41d27e498386fbaa85",
+      "value": [
+        "m",
+        [
+          [
+            "head",
+            [
+              "s",
+              "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx"
+            ]
+          ],
+          [
+            "tail",
+            [
+              "m",
+              [
+                [
+                  "key",
+                  [
+                    "s",
+                    "last"
+                  ]
+                ]
+              ]
+            ]
+          ]
+        ]
+      ]
+    },
+    {
+      "file": "unsupported-uint.flex",
+      "sha256": "0ce8be2e94dc4318ac20d8f2ae0c18576f6c53ebbda01cc5ed2b6ba01b51e68c",
+      "error": 21
+    },
+    {
+      "file": "unsupported-indirect-uint.flex",
+      "sha256": "b05bfdcb7b79f293ecd2e475efdfd5b289c9c812c9ae6b16f1bf642c8fab783d",
+      "error": 21
+    },
+    {
+      "file": "unsupported-uint-list.flex",
+      "sha256": "dbcb7e46179a9936a8674363c36102117632a04e16afab4a6a73cd3263c95c60",
+      "error": 21
+    },
+    {
+      "file": "unsupported-bool-list.flex",
+      "sha256": "1839869a3df7f084ddd77546641d96f43235d41c6c46075414481bdf3ce5c00b",
+      "error": 21
+    },
+    {
+      "file": "unsupported-key.flex",
+      "sha256": "76f62b42ede82ca4905f7bae7c6528e63eb7ed307b495cb6af661b6d4fa194e4",
+      "error": 21
+    },
+    {
+      "file": "unsupported-key-list.flex",
+      "sha256": "2760b3ac73f682094c97c965808ca6cd9b8c4cdbde3bfb031b7c90001c5a196a",
+      "error": 21
+    },
+    {
+      "file": "unsupported-string-list.flex",
+      "sha256": "78cca413c8870fffa28f4a59c68d5dc31b868f8132dc26ecad8f8cb2645ab3cc",
+      "error": 21
+    },
+    {
+      "file": "unsupported-fixed-uint.flex",
+      "sha256": "223ed1820769c4f9e65f869cab5f06aa37fa6c63aca74e974979a1009a927eae",
+      "error": 21
+    }
+  ]
+}

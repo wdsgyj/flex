@@ -1,0 +1,199 @@
+// Runtime 初始化输入；省略的资源项使用默认值，单位见各字段注释。
+// JSONC 参考输入：交给初始化 API 前删除注释行；通常只传需要覆盖的 resources 字段。
+// 同进程所有语言/VM 共享资源配置；重复主动初始化报错，配额不可热改，重启可更换。
+// local 可经 enableCrossProcess 原地升级；不修改这里的资源配额。
+// 无效配置返回 InvalidConfig；容量超限通常为 ResourceExhausted，必需控制消息失败会结束链路。
+// 协议帧超限关闭连接，诊断列表截断并保留计数；已有数据不会被配额调整强行销毁。
+{
+  "realm": "app.example",
+  "role": "host",
+  "backend": "local",
+  // 通常省略 credential，由 Core 随机生成；示例值仅供字段说明，不用于生产。
+  "credential": [0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0],
+  "resources": {
+    "storage": {
+      // 进程托管存储总容量，默认 128 MiB；超限返回 ResourceExhausted。
+      "budget_bytes": 134217728,
+      // 单个远程会话存储容量，默认 32 MiB；本地 owner 不计会话配额。
+      "session_bytes": 33554432,
+      // 池中 idle 容量上限，默认 16 MiB；归还不承诺立即释放物理内存。
+      "idle_bytes": 16777216,
+      // RPC inline/shared 选择阈值，默认 64 KiB；0 表示尽可能使用 shared。
+      "inline_bytes": 65536,
+      // 是否允许共享内存传输，默认 true；不支持的平台自动降级。
+      "shared": true,
+      // 同时存活的存储记账记录数上限，默认 32768；零字节记录也计数。
+      "records": 32768
+    },
+    "rpc": {
+      // 进程请求总数，默认 4096；已完成但未领取结果仍占用。
+      "requests": 4096,
+      // 进程 Connection 总数，默认 4096。
+      "connections": 4096,
+      // 进程注册总数，默认 1024；退休但仍有通知的注册继续计数。
+      "registrations": 1024,
+      // 每个 Context 参与的请求数，默认 1024；caller 或 target 均计入。
+      "context_requests": 1024,
+      // 每个 Context 持有的 Connection 数，默认 1024。
+      "context_connections": 1024,
+      // 每个 Context 的注册数，默认 256。
+      "context_registrations": 256,
+      // 每个远程会话入站与出站请求合计，默认 1024。
+      "session_requests": 1024
+    },
+    "bootstrap": {
+      // 进程内 Context 数量上限；达到上限时 openContext 返回 ResourceExhausted。 默认 128。
+      "contexts": 128,
+      // 未 forget 的异步 bootstrap 任务数上限；已完成但未领取的任务仍计数。 默认 128。
+      "tasks": 128,
+      // Kotlin/Swift bootstrap 适配器的并发工作数，默认 2；Dart 工作 isolate 由 VM 调度。
+      "binding_workers": 2,
+      // 单次 bootstrap 请求的 UTF-8 字节上限；初始化请求按本次输入中的配额校验。 默认 8192。
+      "input_bytes": 8192,
+      // bootstrap 可变长回复的字节上限。 默认 16384。
+      "result_bytes": 16384,
+      // bootstrap 生命周期诊断环形队列容量；满时丢弃最旧事件。 默认 64。
+      "events": 64
+    },
+    "registry": {
+      // 注册中心同时存活的会话上限；连接认证后仍须通过此配额。 默认 128。
+      "sessions": 128,
+      // 注册中心 Endpoint 总数上限；超限注册返回 ResourceExhausted。 默认 4096。
+      "endpoints": 4096,
+      // 单个注册中心会话持有的 Endpoint 数量上限。 默认 256。
+      "session_endpoints": 256,
+      // realm、Context 标签和 Endpoint 名称的 UTF-8 字节上限；名称仍禁止空值与 NUL。 默认 255。
+      "name_bytes": 255,
+      // 发现协议单帧正文上限；双端分别校验，不能超过 u16 帧长度表示范围。 默认 1024。
+      "frame_bytes": 1024,
+      // 注册中心 Unix 监听 socket 请求的 backlog；操作系统可以进一步裁剪。 默认 128。
+      "listen_backlog": 128,
+      // 创建注册中心等待就绪的期限，毫秒；超时保留回滚与地址所有权规则。 默认 5000。
+      "startup_ms": 5000,
+      // 发现连接认证与单帧收发的期限，毫秒；已认证且没有数据的空闲连接不超时。 默认 5000。
+      "handshake_ms": 5000,
+      // 注册中心退出等待排空的期限，毫秒；超时后保持 Draining，不释放仍在使用的地址。 默认 5000。
+      "shutdown_ms": 5000
+    },
+    "data": {
+      // 单个序列化对象/字符串/字节序列的最大字节数；构建和导入均执行校验。 默认 16777216。
+      "max_bytes": 16777216,
+      // Map/List 最大嵌套层数；根容器计一层；超限构建或导入失败。 默认 64。
+      "max_depth": 64,
+      // 单个容器的最大元素数；总遍历量另外受 max_work 约束。 默认 1000000。
+      "max_elements": 1000000,
+      // 构建、验证、单次键查询的工作预算；UTF-8 扫描和键比较按扫描字节计费。 默认 67108864。
+      "max_work": 67108864,
+      // 每个语言侧 builder 的保守元数据记账上限；同时受进程 storage 预算约束。 默认 268435456。
+      "metadata_bytes": 268435456,
+      // 进程内数据句柄数上限；子视图共享 owner，不重复计入底层字节容量。 默认 4096。
+      "handles": 4096,
+      // 每个线程同时存在的 native callback builder 数量上限；嵌套作用域不另算 builder。 默认 128。
+      "builders_per_thread": 128,
+      // 每个线程同时存在的 language writer 数量上限；线程退出会放弃未完成的 writer。 默认 128。
+      "writers_per_thread": 128,
+      // writer 首次元数据预留与语言绑定增长的最小申请量；实际值不超过 metadata_bytes。 默认 4096。
+      "initial_metadata_bytes": 4096
+    },
+    "transport": {
+      // 每进程活跃的跨进程 RPC 链路数上限；同进程直调不占此配额。 默认 64。
+      "links": 64,
+      // 同时进行的入站 RPC 握手数上限；超限立即关闭新连接。 默认 8。
+      "handshakes": 8,
+      // RPC Unix 监听 socket 请求的 backlog；操作系统可裁剪。 默认 64。
+      "listen_backlog": 64,
+      // RPC 单帧正文最大字节数；不能超过 u32 长度表示范围。 默认 16777216。
+      "body_bytes": 16777216,
+      // RPC 单帧元信息最大字节数；双端分别验证。 默认 1024。
+      "metadata_bytes": 1024,
+      // 每条链路普通发送队列的累计帧字节数上限，包含帧头和元信息。 默认 33554432。
+      "queue_bytes": 33554432,
+      // 每条链路普通发送队列的帧数上限；与 queue_bytes 同时执行。 默认 64。
+      "queue_frames": 64,
+      // 每条链路独立控制队列的帧数上限；不受普通数据队列堵塞影响。 默认 64。
+      "control_frames": 64,
+      // native 回调分派队列的批次数上限；满时返回 ResourceExhausted。 默认 64。
+      "dispatch_batches": 64,
+      // 跨进程 native 回调工作线程数；同步同进程调用仍在调用线程执行。 默认 4。
+      "dispatch_workers": 4,
+      // RPC 连接、握手、部分帧读取和单帧写入期限，毫秒；空闲连接不触发。 默认 5000。
+      "io_ms": 5000,
+      // RPC 非阻塞监听器无连接时的轮询间隔，毫秒。 默认 5。
+      "accept_poll_ms": 5,
+      // RPC 建链、退出等待进度的轮询间隔，毫秒。 默认 1。
+      "progress_poll_ms": 1,
+      // 启动时最多检查的历史 RPC socket 目录项数；不影响活跃 socket。 默认 4096。
+      "cleanup_entries": 4096,
+      // 清理候选旧 socket 时连接探测的期限，毫秒。 默认 1。
+      "cleanup_probe_ms": 1
+    },
+    "shared": {
+      // 每条链路未退休共享内存 export 数量上限；对端仍引用的 export 不得回收。 默认 4096。
+      "exports": 4096,
+      // 每条链路接收后尚未被数据描述符消费的 Offer 数量上限。 默认 64。
+      "offers": 64,
+      // 每条链路用于防止旧共享区域重放的 generation 历史容量；超限结束链路。 默认 4096。
+      "generation_history": 4096,
+      // 单个 DropExport 控制帧最多携带的 export ID 数量；每个 ID 占 8 字节。 默认 64。
+      "return_batch": 64
+    },
+    "diagnostics": {
+      // 内部资源快照中每类 owner 的最大明细条数；总数计数仍完整。 默认 16。
+      "snapshot_rows": 16,
+      // 内部数据句柄/存储快照的最大明细条数。 默认 32。
+      "data_snapshot_rows": 32,
+      // 每条链路共享内存 export 快照的最大明细条数。 默认 8。
+      "export_snapshot_rows": 8,
+      // 资源诊断事件环形队列容量；满时丢弃最旧事件并累计 dropped。 默认 128。
+      "events": 128,
+      // 每次 debug 查询返回的最大事件条数。 默认 8。
+      "event_page": 8,
+      // 诊断错误直方图的独立数字桶上限；更大的错误码聚合到最后一桶。 默认 64。
+      "error_buckets": 64,
+      // 公开 debug 查询每页最大资源数；超限查询返回 InvalidConfig。 默认 16。
+      "page_rows": 16,
+      // 未指定 debug 页大小时的默认值；必须不大于 page_rows。 默认 12。
+      "default_rows": 12,
+      // 单次 debug 查询允许的最大超时，毫秒。 默认 1000。
+      "timeout_ms": 1000,
+      // 未指定 debug 超时时的默认值，毫秒；必须不超过 timeout_ms。 默认 250。
+      "default_timeout_ms": 250,
+      // debug 资源 ID 和游标的最大 UTF-8 字节数。 默认 96。
+      "id_bytes": 96,
+      // 进程内同时运行的 debug 收集器数量上限。 默认 4。
+      "collectors": 4,
+      // explainRetention 的最大图扩展轮数；超过后返回 partial。 默认 8。
+      "graph_depth": 8,
+      // explainRetention 最多保留的资源节点数。 默认 16。
+      "graph_rows": 16,
+      // explainRetention 最多追踪的节点与关联 ID 数量。 默认 32。
+      "graph_visited": 32,
+      // 单个 debug 源响应的最大 JSON 字节数；同时受 RPC/ABI 的适用容量限制。 默认 12000。
+      "response_bytes": 12000,
+      // 每条链路独立 debug 发送队列的帧数上限。 默认 8。
+      "queue_frames": 8,
+      // 远程 debug 后台工作队列长度上限；饱和时返回 ResourceExhausted。 默认 8。
+      "worker_jobs": 8,
+      // 远程 debug 后台收集线程数；不在 RPC 读取线程执行收集。 默认 1。
+      "workers": 1,
+      // 同时等待远程 debug 回复的请求数上限。 默认 8。
+      "pending": 8,
+      // 远程 debug 请求正文的最大 JSON 字节数，默认 1024；解析前校验。
+      "request_bytes": 1024,
+      // 单个 debug 资源允许的关联边数量上限，默认 8；接收端也执行验证。
+      "resource_links": 8
+    },
+    "call": {
+      // RPC 方法名最大 UTF-8 字节数；绑定按此值准备接收缓冲区。 默认 256。
+      "method_bytes": 256,
+      // 单次 RPC 可指定的最大期限，毫秒；调用传 0 仍表示不设置期限。 默认 86400000。
+      "timeout_ms": 86400000,
+      // 没有最近期限时，截止时间后台线程的最长休眠时间，毫秒。 默认 60000。
+      "deadline_idle_ms": 60000,
+      // RPC 错误原因最大 UTF-8 字节数；绑定在字符边界截断，接收端验证。 默认 4096。
+      "error_message_bytes": 4096,
+      // RPC 远端调用栈最大 UTF-8 字节数；绑定在字符边界截断，接收端验证。 默认 32768。
+      "error_stack_bytes": 32768
+    }
+  }
+}

@@ -1,0 +1,76 @@
+{
+  "release": "1.0.0",
+  "layouts_arm64": {
+    "FlexDataLimits": {
+      "size": 32,
+      "align": 8,
+      "offsets": {
+        "max_bytes": 0,
+        "max_work": 8,
+        "max_elements": 16,
+        "max_depth": 24,
+        "reserved": 28
+      }
+    },
+    "FlexSelect": {
+      "size": 32,
+      "align": 8,
+      "offsets": {
+        "key": 0,
+        "key_length": 8,
+        "index": 16,
+        "mode": 24,
+        "reserved": 28
+      }
+    },
+    "FlexDataInfo": {
+      "size": 72,
+      "align": 8,
+      "offsets": {
+        "bytes": 0,
+        "byte_length": 8,
+        "owner": 16,
+        "capacity": 24,
+        "offset": 32,
+        "length": 40,
+        "keys_offset": 48,
+        "kind": 56,
+        "width": 60,
+        "key_width": 64,
+        "reserved": 68
+      }
+    },
+    "FlexRpcEvent": {
+      "size": 32,
+      "align": 8,
+      "offsets": {
+        "request": 0,
+        "registration": 8,
+        "args": 16,
+        "kind": 24,
+        "length": 28
+      }
+    },
+    "FlexWriteBuffer": {
+      "size": 32,
+      "align": 8,
+      "offsets": {
+        "token": 0,
+        "bytes": 8,
+        "capacity": 16,
+        "metadata": 24
+      }
+    },
+    "FlexReply": {
+      "size": 32,
+      "align": 8,
+      "offsets": {
+        "code": 0,
+        "reserved": 4,
+        "handle": 8,
+        "data": 16,
+        "length": 24
+      }
+    }
+  }
+}
