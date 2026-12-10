@@ -65,6 +65,7 @@ object DataAcceptance {
                 fails(q.getInt("error")) { map.getInt64(k) }
                 fails(q.getInt("error")) { map.getInt64(FlexKey(k)) }
                 check(!map.containsKey(k))
+                check(map.indexOf(k) == -1 && map.indexOf(FlexKey(k)) == -1)
             } else {
                 check(map.getInt64(k) == q.getLong("value"))
                 check(map.getInt64(FlexKey(k)) == q.getLong("value"))
@@ -75,6 +76,7 @@ object DataAcceptance {
             val a = invalid.getJSONArray(i)
             val k = String(CharArray(a.length()) { a.getInt(it).toChar() })
             fails(25) { map.containsKey(k) }
+            fails(25) { map.indexOf(k) }
             fails(25) { FlexKey(k) }
         }
         val sorted =
@@ -90,7 +92,11 @@ object DataAcceptance {
                     }
                     if (result == 0) x.size - y.size else result
                 }
-        for (i in sorted.indices) check(map.keyAt(i).toString() == sorted[i])
+        for (i in sorted.indices) {
+            check(map.keyAt(i).toString() == sorted[i])
+            check(map.indexOf(sorted[i]) == i && map.indexOf(FlexKey(sorted[i])) == i)
+            check(map.getInt64At(i) == map.getInt64(sorted[i]))
+        }
         val cases =
             JSONObject(String(load("wire/cases.json"), Charsets.UTF_8)).getJSONArray("cases")
         for (i in 0 until cases.length()) {
@@ -133,6 +139,37 @@ object DataAcceptance {
                 }
             }
         }
+        val absent = flex.buildMap {}
+        check(absent.indexOf("") == -1)
+        for (target in listOf(built, absent)) {
+            for (index in listOf(-1, target.length, Int.MAX_VALUE)) {
+                fails(24) { target.typeAt(index) }
+                fails(24) { target.isNullAt(index) }
+                fails(24) { target.getInt64At(index) }
+                fails(24) { target.getFloat64At(index) }
+                fails(24) { target.getBoolAt(index) }
+                fails(24) { target.getMapAt(index) }
+                fails(24) { target.getListAt(index) }
+                fails(24) { target.getStringAt(index) }
+                fails(24) { target.getBytesAt(index) }
+                fails(24) { target.getInt64ListAt(index) }
+                fails(24) { target.getFloat64ListAt(index) }
+            }
+        }
+        val nullIndex = built.indexOf("null")
+        check(built.isNullAt(nullIndex))
+        fails(22) { built.getInt64At(nullIndex) }
+        fails(22) { built.getFloat64At(nullIndex) }
+        fails(22) { built.getBoolAt(nullIndex) }
+        fails(22) { built.getMapAt(nullIndex) }
+        fails(22) { built.getListAt(nullIndex) }
+        fails(22) { built.getStringAt(nullIndex) }
+        fails(22) { built.getBytesAt(nullIndex) }
+        fails(22) { built.getInt64ListAt(nullIndex) }
+        fails(22) { built.getFloat64ListAt(nullIndex) }
+        check(!built.isNullAt(built.indexOf("max")))
+        fails(22) { built.getFloat64At(built.indexOf("max")) }
+        fails(22) { built.getInt64At(built.indexOf("f")) }
         check(built.isNull("null") && built.getBool("bool"))
         check(built.getInt64("min") == Long.MIN_VALUE && built.getInt64("max") == Long.MAX_VALUE)
         check(built.getFloat64("f").toRawBits() == (-0.0).toRawBits())
@@ -178,8 +215,9 @@ object DataAcceptance {
         } catch (e: IllegalStateException) {
             check(e === sentinel)
         }
-        val child = flex.buildMap { it.putMap("c") { it.putString("x", "alive") } }.getMap("c")
+        val child = flex.buildMap { it.putMap("c") { it.putString("x", "alive") } }.getMapAt(0)
         check(flex.readMap(child.toBytes()).getString("x").toString() == "alive")
+        val maxIndex = built.indexOf("max")
         val pool = Executors.newFixedThreadPool(8)
         try {
             val tasks =
@@ -187,7 +225,7 @@ object DataAcceptance {
                     pool.submit {
                         repeat(2000) {
                             check(child.getString("x").toString() == "alive")
-                            check(built.getInt64("max") == Long.MAX_VALUE)
+                            check(built.getInt64At(maxIndex) == Long.MAX_VALUE)
                         }
                     }
                 }
@@ -225,43 +263,88 @@ object DataAcceptance {
     }
 
     internal fun collection(m: FlexMap?, l: FlexList?, model: JSONArray) {
+        checkCollection(m, l, model, false)
+        checkCollection(m, l, model, true)
+    }
+
+    private fun checkCollection(m: FlexMap?, l: FlexList?, model: JSONArray, indexed: Boolean) {
         val values = model.getJSONArray(1)
         check((m?.length ?: l!!.length) == values.length())
         for (i in 0 until values.length()) {
             val key = if (m != null) values.getJSONArray(i).getString(0) else ""
             val v =
                 if (m != null) values.getJSONArray(i).getJSONArray(1) else values.getJSONArray(i)
+            val at = m?.indexOf(key) ?: i
+            if (m != null) {
+                check(at >= 0 && m.indexOf(FlexKey(key)) == at)
+                check(m.keyAt(at).toString() == key && m.typeAt(at) == m.typeOf(key))
+            }
             when (v.getString(0)) {
-                "n" -> check(if (m != null) m.isNull(key) else l!!.isNull(i))
-                "b" -> check((if (m != null) m.getBool(key) else l!!.getBool(i)) == v.getBoolean(1))
-                "i" -> check((if (m != null) m.getInt64(key) else l!!.getInt64(i)) == v.getLong(1))
+                "n" ->
+                    check(
+                        if (m != null) (if (indexed) m.isNullAt(at) else m.isNull(key))
+                        else l!!.isNull(i)
+                    )
+                "b" ->
+                    check(
+                        (if (m != null) (if (indexed) m.getBoolAt(at) else m.getBool(key))
+                        else l!!.getBool(i)) == v.getBoolean(1)
+                    )
+                "i" ->
+                    check(
+                        (if (m != null) (if (indexed) m.getInt64At(at) else m.getInt64(key))
+                        else l!!.getInt64(i)) == v.getLong(1)
+                    )
                 "f" ->
                     check(
-                        (if (m != null) m.getFloat64(key) else l!!.getFloat64(i)) == v.getDouble(1)
+                        (if (m != null) (if (indexed) m.getFloat64At(at) else m.getFloat64(key))
+                        else l!!.getFloat64(i)) == v.getDouble(1)
                     )
                 "s" ->
                     check(
-                        (if (m != null) m.getString(key) else l!!.getString(i)).toString() ==
-                            v.getString(1)
+                        (if (m != null) (if (indexed) m.getStringAt(at) else m.getString(key))
+                            else l!!.getString(i))
+                            .toString() == v.getString(1)
                     )
                 "x" -> {
-                    val a = if (m != null) m.getBytes(key) else l!!.getBytes(i)
+                    val a =
+                        if (m != null) (if (indexed) m.getBytesAt(at) else m.getBytes(key))
+                        else l!!.getBytes(i)
                     val b = v.getJSONArray(1)
                     check(a.length == b.length())
                     for (j in 0 until a.length) check(a.get(j) == b.getInt(j))
                 }
 
-                "m" -> collection(if (m != null) m.getMap(key) else l!!.getMap(i), null, v)
-                "l" -> collection(null, if (m != null) m.getList(key) else l!!.getList(i), v)
+                "m" ->
+                    checkCollection(
+                        if (m != null) (if (indexed) m.getMapAt(at) else m.getMap(key))
+                        else l!!.getMap(i),
+                        null,
+                        v,
+                        indexed,
+                    )
+                "l" ->
+                    checkCollection(
+                        null,
+                        if (m != null) (if (indexed) m.getListAt(at) else m.getList(key))
+                        else l!!.getList(i),
+                        v,
+                        indexed,
+                    )
                 "il" -> {
-                    val a = if (m != null) m.getInt64List(key) else l!!.getInt64List(i)
+                    val a =
+                        if (m != null) (if (indexed) m.getInt64ListAt(at) else m.getInt64List(key))
+                        else l!!.getInt64List(i)
                     val b = v.getJSONArray(1)
                     check(a.length == b.length())
                     for (j in 0 until a.length) check(a.get(j) == b.getLong(j))
                 }
 
                 "fl" -> {
-                    val a = if (m != null) m.getFloat64List(key) else l!!.getFloat64List(i)
+                    val a =
+                        if (m != null)
+                            (if (indexed) m.getFloat64ListAt(at) else m.getFloat64List(key))
+                        else l!!.getFloat64List(i)
                     val b = v.getJSONArray(1)
                     check(a.length == b.length())
                     for (j in 0 until a.length) check(a.get(j) == b.getDouble(j))

@@ -31,7 +31,7 @@ build/                自动生成的最终库、符号和验收应用
 
 **P0～P9 已完成，本地 SDK 已交付。** 发布包、接入方式和交付要求见[发布说明](docs/release.md)。 三语言数据 API、本地 RPC 及 Android/macOS 自动 Inline/Shared RPC 已通过阶段验收。共享载荷通过真实句柄和只读映射交付，导出持有独立于 RPC，断连不破坏已有视图；公共 API 不暴露后端和回收操作。Core 自行实现 FlexBuffers 兼容子集，不集成完整上游库；规格见 [RPC](docs/rpc-wire.md)。三语言通过 `flex.debug` 统一分页、检查和持有追踪，默认关闭；见 [Debug](docs/detailed-design.md#12-debug-与可观测性)。
 
-三平台仅支持 arm64：iOS 真机及模拟器、macOS Apple Silicon、Android arm64-v8a。已在 Android API 36 arm64 模拟器（三次冷启动）、macOS Release 沙箱 App/helper 和 iOS arm64 模拟器回归中通过；iOS 设备 Release 产物完成链接，未在 iPhone 上运行。
+三平台仅支持 arm64：iOS 真机及模拟器、macOS Apple Silicon、Android arm64-v8a。已在 Android API 36 arm64 模拟器（三次冷启动）、macOS Release 沙箱 App/helper 和 iOS arm64 模拟器回归中通过；iOS 设备 Release/AOT RPC 与容量基准已在 iPhone 6s（iOS 15.8.5）完成三轮测试。
 
 - [Bootstrap / C ABI 契约](docs/bootstrap-abi.md)
 - [数据 API 与性能基线](docs/data-api.md)
@@ -54,7 +54,11 @@ python3 scripts/android_emulator.py
 python3 scripts/benchmark_data.py all
 python3 scripts/benchmark_rpc.py --runs 3 --profile
 python3 scripts/benchmark_mobile.py ios --runs 3
+# 越狱 iPhone Release/AOT：build 后用 TrollStore 安装输出的 Runner.ipa/Wake.ipa
+python3 scripts/benchmark_ios_device.py build
+python3 scripts/benchmark_ios_device.py run --host mobile@<ip> --runs 3
 python3 scripts/benchmark_mobile.py android --runs 3
+python3 scripts/benchmark_mobile.py android --isolates --runs 3
 # 同进程 DM VM ↔ Flutter VM；显式使用已有 DM SDK
 python3 scripts/verify_dm.py --dm-sdk /path/to/dart-sdk
 python3 scripts/verify_dm_android.py --dm-sdk /path/to/dart-sdk --device <adb-serial>

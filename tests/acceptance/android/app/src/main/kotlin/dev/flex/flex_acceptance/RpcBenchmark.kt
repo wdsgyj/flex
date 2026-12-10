@@ -6,6 +6,7 @@ import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.BasicMessageChannel
 import io.flutter.plugin.common.BinaryCodec
 import io.flutter.plugin.common.MethodChannel
+import io.flutter.plugin.common.StandardMethodCodec
 import java.nio.ByteBuffer
 import java.security.SecureRandom
 import kotlinx.coroutines.*
@@ -24,7 +25,12 @@ internal object RpcBenchmark {
         service = null
     }
 
-    fun install(engine: FlutterEngine, trial: Int, context: android.content.Context) {
+    fun install(
+        engine: FlutterEngine,
+        trial: Int,
+        context: android.content.Context,
+        validateData: Boolean,
+    ) {
         val messenger = engine.dartExecutor.binaryMessenger
         val config =
             JSONObject()
@@ -34,6 +40,10 @@ internal object RpcBenchmark {
                 .put(
                     "resources",
                     JSONObject()
+                        .put(
+                            "data",
+                            JSONObject().put("validate_data", validateData),
+                        )
                         .put(
                             "storage",
                             JSONObject()
@@ -56,7 +66,16 @@ internal object RpcBenchmark {
                 flex = runtime
                 runtime.register("bench.local") { call ->
                     check(call.args.getInt64("n") == 42L)
-                    call.args
+                    if (call.method == "threadIdentity") {
+                        runtime.buildMap {
+                            it.putInt64("tid", android.os.Process.myTid().toLong())
+                            it.putInt64("pid", android.os.Process.myPid().toLong())
+                            it.putBool(
+                                "main",
+                                android.os.Looper.myLooper() == android.os.Looper.getMainLooper(),
+                            )
+                        }
+                    } else call.args
                 }
                 runtime.registerAsync("bench.reverse", scope) { call ->
                     if (call.method == "prepare") {
@@ -95,6 +114,19 @@ internal object RpcBenchmark {
                 android.util.Log.e("FlexAcceptance", "FLEX_BENCHMARK_FAIL", error)
             }
         }
+        // Serial is Flutter's default TaskQueue policy; it preserves order,
+        // but does not promise that all invocations use the same OS thread.
+        val taskQueue = messenger.makeBackgroundTaskQueue()
+        MethodChannel(
+                messenger,
+                "flex.bench.method.taskqueue",
+                StandardMethodCodec.INSTANCE,
+                taskQueue,
+            )
+            .setMethodCallHandler { call, reply ->
+                if (call.method == "threadIdentity") reply.success(threadIdentity())
+                else echo(call.arguments, reply)
+            }
         MethodChannel(messenger, "flex.bench.method").setMethodCallHandler { call, reply ->
             when (call.method) {
                 "report" -> {
@@ -117,6 +149,7 @@ internal object RpcBenchmark {
                     reply.success(null)
                 }
 
+                "threadIdentity" -> reply.success(threadIdentity())
                 "trial" -> reply.success(trial)
                 "processId" -> reply.success(android.os.Process.myPid())
                 "metrics" ->
@@ -127,11 +160,7 @@ internal object RpcBenchmark {
                         )
                     )
 
-                else -> {
-                    val args = call.arguments as? Map<*, *>
-                    if ((args?.get("n") as? Number)?.toLong() == 42L) reply.success(args)
-                    else reply.error("fixture", null, null)
-                }
+                else -> echo(call.arguments, reply)
             }
         }
         BasicMessageChannel(messenger, "flex.bench.binary", BinaryCodec.INSTANCE)
@@ -149,5 +178,18 @@ internal object RpcBenchmark {
                     reply.reply(null)
                 }
             }
+    }
+
+    private fun threadIdentity(): Map<String, Any> =
+        mapOf(
+            "tid" to android.os.Process.myTid(),
+            "pid" to android.os.Process.myPid(),
+            "main" to (android.os.Looper.myLooper() == android.os.Looper.getMainLooper()),
+        )
+
+    private fun echo(arguments: Any?, reply: MethodChannel.Result) {
+        val args = arguments as? Map<*, *>
+        if ((args?.get("n") as? Number)?.toLong() == 42L) reply.success(args)
+        else reply.error("fixture", null, null)
     }
 }

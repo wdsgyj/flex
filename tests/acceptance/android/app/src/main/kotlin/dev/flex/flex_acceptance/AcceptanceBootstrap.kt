@@ -17,6 +17,7 @@ internal object AcceptanceBootstrap {
             .put("realm", "app.flex.default")
             .put("role", "host")
             .put("backend", "abstract")
+            .put("resources", JSONObject().put("data", JSONObject().put("validate_data", true)))
             .put(
                 "credential",
                 JSONArray(

@@ -98,6 +98,7 @@ fn runtime_resource_configuration_contract() {
         json!({"unknown":1}),
         json!({"data":{"initial_bytes":256}}),
         json!({"data":{"handles":0}}),
+        json!({"data":{"validate_data":1}}),
         json!({"call":{"error_message_bytes":0}}),
         json!({"call":{"error_stack_bytes":0}}),
         json!({"call":{"error_message_bytes":u64::MAX}}),

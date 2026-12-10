@@ -31,6 +31,7 @@ void queryContract(Flex flex, String json) {
       expectFailure(q['error'] as int, () => map.getInt64(k));
       expectFailure(q['error'] as int, () => map.getInt64(FlexKey(k)));
       ensure(!map.containsKey(k));
+      ensure(map.indexOf(k) == -1 && map.indexOf(FlexKey(k)) == -1);
     } else {
       ensure(map.getInt64(k) == q['value'], k);
       ensure(map.getInt64(FlexKey(k)) == q['value'], k);
@@ -39,6 +40,7 @@ void queryContract(Flex flex, String json) {
   for (final codes in cases['invalid_utf16'] as List) {
     final k = String.fromCharCodes((codes as List).cast<int>());
     expectFailure(25, () => map.containsKey(k));
+    expectFailure(25, () => map.indexOf(k));
     expectFailure(25, () => FlexKey(k));
   }
   final sorted = keys.toList()
@@ -51,6 +53,9 @@ void queryContract(Flex flex, String json) {
     });
   for (var i = 0; i < sorted.length; i++) {
     ensure(map.keyAt(i).toString() == sorted[i]);
+    ensure(map.indexOf(sorted[i]) == i);
+    ensure(map.indexOf(FlexKey(sorted[i])) == i);
+    ensure(map.getInt64At(i) == map.getInt64(sorted[i]));
   }
 }
 
@@ -70,6 +75,11 @@ void wireContract(Flex flex, String manifest, Uint8List Function(String) load) {
 }
 
 void checkCollection(Object view, List model) {
+  _checkCollection(view, model, false);
+  _checkCollection(view, model, true);
+}
+
+void _checkCollection(Object view, List model, bool indexed) {
   final values = model[1] as List;
   ensure(
     (view is FlexMap ? view.length : (view as FlexList).length) ==
@@ -80,35 +90,87 @@ void checkCollection(Object view, List model) {
     final value =
         (view is FlexMap ? (values[i] as List)[1] : values[i]) as List;
     dynamic c = view;
+    final at = view is FlexMap ? view.indexOf(key) : i;
+    if (view is FlexMap) {
+      ensure(at >= 0 && view.indexOf(FlexKey(key as String)) == at);
+      ensure(view.typeAt(at) == view.typeOf(key));
+      ensure(view.keyAt(at).toString() == key);
+    }
     switch (value[0]) {
       case 'n':
-        ensure(c.isNull(key) as bool);
+        ensure(
+          (indexed && view is FlexMap ? view.isNullAt(at) : c.isNull(key))
+              as bool,
+        );
       case 'b':
-        ensure(c.getBool(key) == value[1]);
+        ensure(
+          (indexed && view is FlexMap ? view.getBoolAt(at) : c.getBool(key)) ==
+              value[1],
+        );
       case 'i':
-        ensure(c.getInt64(key) == value[1]);
+        ensure(
+          (indexed && view is FlexMap
+                  ? view.getInt64At(at)
+                  : c.getInt64(key)) ==
+              value[1],
+        );
       case 'f':
-        ensure(c.getFloat64(key) == value[1]);
+        ensure(
+          (indexed && view is FlexMap
+                  ? view.getFloat64At(at)
+                  : c.getFloat64(key)) ==
+              value[1],
+        );
       case 's':
-        ensure((c.getString(key) as FlexString).toString() == value[1]);
+        ensure(
+          ((indexed && view is FlexMap
+                          ? view.getStringAt(at)
+                          : c.getString(key))
+                      as FlexString)
+                  .toString() ==
+              value[1],
+        );
       case 'x':
-        final actual = (c.getBytes(key) as FlexBytes).toBytes();
+        final actual =
+            ((indexed && view is FlexMap
+                        ? view.getBytesAt(at)
+                        : c.getBytes(key))
+                    as FlexBytes)
+                .toBytes();
         ensure(actual.length == (value[1] as List).length);
         for (var j = 0; j < actual.length; j++) {
           ensure(actual[j] == (value[1] as List)[j]);
         }
       case 'm':
-        checkCollection(c.getMap(key) as FlexMap, value);
+        _checkCollection(
+          (indexed && view is FlexMap ? view.getMapAt(at) : c.getMap(key))
+              as FlexMap,
+          value,
+          indexed,
+        );
       case 'l':
-        checkCollection(c.getList(key) as FlexList, value);
+        _checkCollection(
+          (indexed && view is FlexMap ? view.getListAt(at) : c.getList(key))
+              as FlexList,
+          value,
+          indexed,
+        );
       case 'il':
-        final actual = c.getInt64List(key) as FlexInt64List;
+        final actual =
+            (indexed && view is FlexMap
+                    ? view.getInt64ListAt(at)
+                    : c.getInt64List(key))
+                as FlexInt64List;
         ensure(actual.length == (value[1] as List).length);
         for (var j = 0; j < actual.length; j++) {
           ensure(actual.get(j) == (value[1] as List)[j]);
         }
       case 'fl':
-        final actual = c.getFloat64List(key) as FlexFloat64List;
+        final actual =
+            (indexed && view is FlexMap
+                    ? view.getFloat64ListAt(at)
+                    : c.getFloat64List(key))
+                as FlexFloat64List;
         ensure(actual.length == (value[1] as List).length);
         for (var j = 0; j < actual.length; j++) {
           ensure(actual.get(j) == (value[1] as List)[j]);

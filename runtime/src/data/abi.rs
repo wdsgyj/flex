@@ -289,8 +289,10 @@ pub unsafe extern "C" fn flex_data_import(
                 return Err(Error::TypeMismatch);
             }
             let bytes = input(bytes, length, limits.max_bytes)?;
-            // Validate before copying so malformed data cannot force large allocations.
-            wire::validate(bytes, limits)?;
+            // In checked mode reject malformed input before allocating a copy.
+            if crate::resources::current().data.validate_data {
+                wire::validate(bytes, limits)?;
+            }
             let owned = super::reader::OwnedBytes::copy(bytes)?;
             owned._capacity.phase(crate::memory::Phase::Active);
             let v = View::storage(Box::new(owned), limits)?;

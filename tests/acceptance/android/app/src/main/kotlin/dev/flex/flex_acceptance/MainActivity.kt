@@ -72,6 +72,7 @@ class MainActivity : FlutterActivity() {
                 flutterEngine,
                 intent.getIntExtra("flexTrial", 0),
                 applicationContext,
+                intent.getBooleanExtra("flexValidateData", false),
             )
         }
     }

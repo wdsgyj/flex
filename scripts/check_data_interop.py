@@ -12,6 +12,9 @@ UPSTREAM = {
 FIXTURES = ROOT/'tests/fixtures/data/wire'
 KINDS = {'n':0,'b':1,'i':2,'f':3,'s':4,'x':5,'m':6,'l':7,'il':8,'fl':9}
 U8P = C.POINTER(C.c_uint8)
+class Reply(C.Structure):
+    _fields_ = [("code", C.c_uint32), ("reserved", C.c_uint32), ("handle", C.c_uint64),
+                ("data", U8P), ("length", C.c_uint64)]
 class Select(C.Structure):
     _fields_ = [('key', U8P), ('key_length', C.c_uint64), ('index', C.c_uint64), ('mode', C.c_uint32), ('reserved', C.c_uint32)]
 class Info(C.Structure):
@@ -198,6 +201,14 @@ class Core:
         for name,args in specs.items():
             f=getattr(self.lib,name);f.argtypes=args;f.restype=C.c_uint32
         self.id=(C.c_uint8*16)();check(self.lib.flex_runtime_info(self.id))
+        # This corpus tests validation failures, so opt in explicitly. Production
+        # default-off admission is exercised by the runtime policy tests.
+        self.lib.flex_command.argtypes=[U8P,C.c_uint32,C.c_uint64,C.c_void_p,C.c_uint64,C.POINTER(Reply)]
+        self.lib.flex_reply_release.argtypes=[C.POINTER(Reply)]
+        payload=b'{"resources":{"data":{"validate_data":true}}}'
+        reply=Reply()
+        try:check(self.lib.flex_command(self.id,1,0,payload,len(payload),C.byref(reply)))
+        finally:self.lib.flex_reply_release(C.byref(reply))
     def import_wire(self,wire,expected=0,kind=6):
         b=(C.c_uint8*len(wire)).from_buffer_copy(wire); h=C.c_uint64(999)
         code=self.lib.flex_data_import(1,self.id,b,len(wire),None,kind,C.byref(h))

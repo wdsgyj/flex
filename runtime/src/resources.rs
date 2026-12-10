@@ -106,6 +106,8 @@ pub struct Data {
     pub writers_per_thread: usize,
     /// writer 首次元数据预留与语言绑定增长的最小申请量；实际值不超过 metadata_bytes。 默认 4096。
     pub initial_metadata_bytes: usize,
+    /// 是否完整验证数据 wire；默认 false。统一作用于构建发布、导入与跨进程接收。
+    pub validate_data: bool,
 }
 
 impl Default for Data {
@@ -120,6 +122,7 @@ impl Default for Data {
             builders_per_thread: 128,
             writers_per_thread: 128,
             initial_metadata_bytes: 4096,
+            validate_data: false,
         }
     }
 }

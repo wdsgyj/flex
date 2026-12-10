@@ -57,6 +57,16 @@ class RemoteRpcService : Service() {
                     when (call.method) {
                         "identity" ->
                             f.buildMap { it.putInt64("pid", android.os.Process.myPid().toLong()) }
+                        "validationPolicy" -> {
+                            check(intent!!.getBooleanExtra("benchmark", false))
+                            val data =
+                                (BootstrapBinding().command(14).data as JSONObject).getJSONObject(
+                                    "data"
+                                )
+                            f.buildMap {
+                                it.putBool("validate_data", data.getBoolean("validate_data"))
+                            }
+                        }
                         "collect" -> {
                             check(intent!!.getBooleanExtra("benchmark", false))
                             System.gc()

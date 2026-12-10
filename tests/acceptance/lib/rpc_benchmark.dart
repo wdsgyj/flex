@@ -9,6 +9,7 @@ import 'package:flex_bootstrap/flex_bootstrap.dart' as boot;
 import 'rpc_fixtures.dart';
 
 const _method = MethodChannel('flex.bench.method');
+const _taskQueueMethod = MethodChannel('flex.bench.method.taskqueue');
 const _binary = BasicMessageChannel<ByteData>(
   'flex.bench.binary',
   BinaryCodec(),
@@ -19,6 +20,7 @@ const _localOnly = bool.fromEnvironment('flex.rpcLocalOnly');
 const _unassisted = bool.fromEnvironment('flex.rpcUnassisted');
 
 final class RpcBenchmark {
+  final bool localOnly;
   final Flex flex;
   final boot.BootstrapBinding diagnostics;
   late final FlexConnection local, remote, reverse, localReverse;
@@ -27,13 +29,13 @@ final class RpcBenchmark {
   final expected = <String, int>{};
   final topology = <String, int>{'caller_pid': pid};
 
-  RpcBenchmark(String? path)
+  RpcBenchmark(String? path, {this.localOnly = _localOnly})
     : flex = Flex(libraryPath: path),
       diagnostics = boot.BootstrapBinding(libraryPath: path);
 
   Future<void> boundary() async {
     if (_unassisted) return;
-    if (!_localOnly && Platform.isAndroid) {
+    if (!localOnly && Platform.isAndroid) {
       var collected = false;
       for (var attempt = 0; attempt < 50; attempt++) {
         final state = await reverse.call('collect', prepared['small']!);
@@ -68,7 +70,8 @@ final class RpcBenchmark {
     );
   }
 
-  FlexMap build(Map<String, Object?> input) => buildPayload(flex, input);
+  FlexMap build(Map<String, Object?> input, {int initialCapacity = 256}) =>
+      flex.buildMap((b) => fillMap(b, input), initialCapacity: initialCapacity);
 
   Future<void> initialize() async {
     for (var i = 0; ; i++) {
@@ -84,7 +87,7 @@ final class RpcBenchmark {
         await Future<void>.delayed(const Duration(milliseconds: 25));
       }
     }
-    if (!_localOnly) {
+    if (!localOnly) {
       await flex.register('dart.remote', (call) => call.args);
       for (var i = 0; ; i++) {
         try {
@@ -98,13 +101,17 @@ final class RpcBenchmark {
       }
     }
     for (final e in payloads.entries) {
+      if (Platform.isIOS &&
+          const bool.fromEnvironment('flex.deviceBenchmark')) {
+        _progress('FLEX_RPC_BENCHMARK_FIXTURE ${e.key}');
+      }
       prepared[e.key] = build(e.value);
       expected[e.key] = payloadChecksum(e.value);
       if (payloadChecksum(materialize(prepared[e.key]!)) != expected[e.key]) {
         throw StateError('Fixture roundtrip ${e.key}');
       }
     }
-    if (!_localOnly) {
+    if (!localOnly) {
       localReverse = await flex.lookup('bench.reverse');
       await localReverse.call('prepare', prepared['small']!);
       await reverse.call('prepare', prepared['small']!);
@@ -138,9 +145,11 @@ final class RpcBenchmark {
     String payload,
     bool construct, {
     bool full = false,
+    int initialCapacity = 256,
   }) async {
-    if (route == 'method') {
-      final result = await _method.invokeMapMethod<String, Object?>(
+    if (route == 'method' || route == 'method-task-queue') {
+      final channel = route == 'method' ? _method : _taskQueueMethod;
+      final result = await channel.invokeMapMethod<String, Object?>(
         'echo',
         payloads[payload],
       );
@@ -157,7 +166,9 @@ final class RpcBenchmark {
       );
       return;
     }
-    final args = construct ? build(payloads[payload]!) : prepared[payload]!;
+    final args = construct
+        ? build(payloads[payload]!, initialCapacity: initialCapacity)
+        : prepared[payload]!;
     if (route == 'build') {
       consume(args, payload, full);
     } else if (route == 'binary') {
@@ -195,9 +206,16 @@ final class RpcBenchmark {
     int concurrency, {
     int warmups = 30,
     bool full = false,
+    int initialCapacity = 256,
   }) async {
     for (var i = 0; i < warmups; i++) {
-      await operation(route, payload, construct, full: full);
+      await operation(
+        route,
+        payload,
+        construct,
+        full: full,
+        initialCapacity: initialCapacity,
+      );
     }
     final before = await _method.invokeMapMethod<String, Object?>('metrics');
     final times = <double>[];
@@ -205,7 +223,13 @@ final class RpcBenchmark {
     Future<void> worker(int count) async {
       for (var i = 0; i < count; i++) {
         final t = Stopwatch()..start();
-        await operation(route, payload, construct, full: full);
+        await operation(
+          route,
+          payload,
+          construct,
+          full: full,
+          initialCapacity: initialCapacity,
+        );
         times.add(t.elapsedTicks * 1e6 / t.frequency);
       }
     }
@@ -228,6 +252,9 @@ final class RpcBenchmark {
       'route': route,
       'payload': payload,
       'construction': construct,
+      'initial_capacity_bytes': construct && route == 'ffi'
+          ? initialCapacity
+          : null,
       'consumption': full ? 'materialize-all' : 'read-n',
       'samples': n,
       'concurrency': concurrency,
@@ -331,7 +358,7 @@ final class RpcBenchmark {
             'before': before, 'after': after, 'checksum': true,
           });
           await Future<void>.delayed(const Duration(milliseconds: 20));
-          print(
+          _progress(
             'FLEX_RPC_BENCHMARK_CAPACITY ${rows.length}/92 ${entry.key}/$root/$mode',
           );
         }
@@ -403,14 +430,28 @@ final class RpcBenchmark {
   }
 }
 
+void _progress(String line) {
+  print(line);
+  if (Platform.isIOS && const bool.fromEnvironment('flex.deviceBenchmark')) {
+    File(
+      '${Directory.systemTemp.path}/flex-rpc-benchmark.log',
+    ).writeAsStringSync('$line\n', mode: FileMode.append);
+  }
+}
+
 Future<void> runRpcBenchmark(String? path) async {
+  if (Platform.isIOS && const bool.fromEnvironment('flex.deviceBenchmark')) {
+    await File(
+      '${Directory.systemTemp.path}/flex-rpc-benchmark.log',
+    ).writeAsString('FLEX_RPC_BENCHMARK_START\n');
+  }
   var stage = 'initialize';
   try {
     final cold = Stopwatch()..start();
     final b = RpcBenchmark(path);
     await b.initialize();
     final ready = cold.elapsedMicroseconds;
-    print('FLEX_RPC_BENCHMARK_READY');
+    _progress('FLEX_RPC_BENCHMARK_READY');
     if (const bool.fromEnvironment('flex.rpcProfile')) {
       registerExtension('ext.flex.rpcBenchmark', (method, p) async {
         final row = await b.sample(
@@ -424,7 +465,7 @@ Future<void> runRpcBenchmark(String? path) async {
         );
         return ServiceExtensionResponse.result(jsonEncode(row));
       });
-      print('FLEX_RPC_PROFILE_READY');
+      _progress('FLEX_RPC_PROFILE_READY');
       return;
     }
     // Rotate order between independent starts to reduce fixed-order bias.
@@ -492,7 +533,7 @@ Future<void> runRpcBenchmark(String? path) async {
       // Allow pending finalizers/engine idle tasks outside latency samples.
       await Future<void>.delayed(const Duration(milliseconds: 20));
       if ((_localOnly || Platform.isAndroid) && rows.length % 32 == 0) {
-        print('FLEX_RPC_BENCHMARK_PROGRESS ${rows.length}/${cases.length}');
+        _progress('FLEX_RPC_BENCHMARK_PROGRESS ${rows.length}/${cases.length}');
       }
     }
     for (final route in [
@@ -520,11 +561,22 @@ Future<void> runRpcBenchmark(String? path) async {
       'checksum': _sink != null,
     });
     if (_localOnly || Platform.isAndroid) {
+      if (Platform.isIOS &&
+          const bool.fromEnvironment('flex.deviceBenchmark')) {
+        final file = File(
+          '${Directory.systemTemp.path}/flex-rpc-benchmark.json',
+        );
+        final staging = File('${file.path}.tmp');
+        await staging.writeAsString(report, flush: true);
+        await staging.rename(file.path);
+        _progress('FLEX_RPC_BENCHMARK_FILE');
+        return;
+      }
       if (Platform.isAndroid) {
         // Physical devices can drop a burst of logcat chunks. The test host
         // writes the complete result after timing; uninstall removes the file.
         await _method.invokeMethod<void>('report', report);
-        print('FLEX_RPC_BENCHMARK_FILE');
+        _progress('FLEX_RPC_BENCHMARK_FILE');
         return;
       }
       // logcat limits each entry; numbered chunks detect missing/truncated logs.
@@ -534,15 +586,20 @@ Future<void> runRpcBenchmark(String? path) async {
       final count = (encoded.length + size - 1) ~/ size;
       for (var i = 0; i < count; i++) {
         final end = ((i + 1) * size).clamp(0, encoded.length);
-        print(
+        _progress(
           'FLEX_RPC_BENCHMARK_CHUNK $i/$count ${encoded.substring(i * size, end)}',
         );
       }
-      print('FLEX_RPC_BENCHMARK_DONE');
+      _progress('FLEX_RPC_BENCHMARK_DONE');
     } else {
-      print('FLEX_RPC_BENCHMARK_RESULT $report');
+      _progress('FLEX_RPC_BENCHMARK_RESULT $report');
     }
   } catch (e, st) {
-    print('FLEX_BENCHMARK_FAIL stage=$stage $e $st');
+    _progress('FLEX_BENCHMARK_FAIL stage=$stage $e $st');
+    if (Platform.isIOS && const bool.fromEnvironment('flex.deviceBenchmark')) {
+      await File(
+        '${Directory.systemTemp.path}/flex-rpc-benchmark.error',
+      ).writeAsString('stage=$stage $e $st', flush: true);
+    }
   }
 }

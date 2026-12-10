@@ -15,6 +15,8 @@ import 'data_tests/debug_contract.dart' show debugContract;
 import 'data_tests/remote_contract.dart' show remoteContract;
 import 'data_tests/data_benchmark.dart' show registerDataBenchmark;
 import 'rpc_benchmark.dart' show runRpcBenchmark;
+import 'isolate_benchmark.dart' show runIsolateBenchmark;
+import 'validation_benchmark.dart' show runValidationBenchmark;
 import 'dm_e2e.dart' show dmE2e;
 import 'package:flex_bootstrap/flex_bootstrap.dart';
 
@@ -51,6 +53,10 @@ void main() {
         print('FLEX_DM_E2E_FAIL $error $stack');
       }
     }());
+  } else if (const bool.fromEnvironment('flex.validationBenchmark')) {
+    unawaited(runValidationBenchmark());
+  } else if (const bool.fromEnvironment('flex.isolateBenchmark')) {
+    unawaited(runIsolateBenchmark());
   } else if (const bool.fromEnvironment('flex.rpcBenchmark')) {
     unawaited(runRpcBenchmark(null));
   } else if (const bool.fromEnvironment('flex.benchmark')) {

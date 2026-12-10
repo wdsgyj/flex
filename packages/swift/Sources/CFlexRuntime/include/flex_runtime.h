@@ -146,7 +146,9 @@ uint32_t flex_rpc_event(uint64_t context, uint64_t request, FlexRpcEvent *out,
  * binding, never user-visible. reserve may relocate: discard all old pointers
  * and views before calling it. Preserve offsets only. Commit/abort consume the
  * token; discard ALL mutable aliases before either call and never write again.
- * commit validates the wire and consumes the lease even on failure. A null
+ * commit checks length/root and consumes the lease even on failure. Our builders
+ * must enforce wire correctness; resources.data.validate_data enables
+ * the optional full wire validation (default false for every source). A null
  * output is an argument error and does not consume. Output structs must not
  * alias writable storage. Thread exit abandons remaining leases.
  * capacity is writable initialized bytes; metadata is the reserved conservative

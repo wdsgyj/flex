@@ -208,7 +208,7 @@ private func compare<S: Sequence>(_ o: Owner, _ at: Int, _ query: S, _ budget: i
   }
 }
 
-private func find<S: Sequence>(_ n: Node, _ bytes: S) throws -> Int where S.Element == UInt8 {
+private func locate<S: Sequence>(_ n: Node, _ bytes: S) throws -> Int where S.Element == UInt8 {
   var lo = 0
   var hi = n.count
   var budget = n.owner.limits.work
@@ -220,18 +220,30 @@ private func find<S: Sequence>(_ n: Node, _ bytes: S) throws -> Int where S.Elem
     if cmp == 0 { return mid }
     if cmp < 0 { lo = mid + 1 } else { hi = mid }
   }
-  throw FlexFailure(23)
+  return -1
 }
 
-private func find(_ n: Node, _ key: String) throws -> Int {
+private func locate(_ n: Node, _ key: String) throws -> Int {
   try validate(key, key: true, maxBytes: n.owner.limits.bytes)
-  if let result = try key.utf8.withContiguousStorageIfAvailable({ try find(n, $0) }) {
+  if let result = try key.utf8.withContiguousStorageIfAvailable({ try locate(n, $0) }) {
     return result
   }
-  return try find(n, key.utf8)
+  return try locate(n, key.utf8)
 }
 
-private func find(_ n: Node, _ key: FlexKey) throws -> Int { try find(n, key.bytes) }
+private func locate(_ n: Node, _ key: FlexKey) throws -> Int { try locate(n, key.bytes) }
+
+private func find(_ n: Node, _ key: String) throws -> Int {
+  let at = try locate(n, key)
+  if at < 0 { throw FlexFailure(23) }
+  return at
+}
+
+private func find(_ n: Node, _ key: FlexKey) throws -> Int {
+  let at = try locate(n, key)
+  if at < 0 { throw FlexFailure(23) }
+  return at
+}
 
 public struct FlexString: Sendable {
   fileprivate let n: Node
@@ -340,17 +352,11 @@ public struct FlexMap: Sendable {
     FlexFloat64List(n: try typed(n, try find(n, key), 9))
   }
 
-  public func containsKey(_ key: String) throws -> Bool {
-    do {
-      _ = try find(n, key)
-      return true
-    } catch let e as FlexFailure where e.code == 23 { return false }
-  }
+  public func containsKey(_ key: String) throws -> Bool { try locate(n, key) >= 0 }
 
   public func getInt64Or(_ key: String, _ fallback: Int64) throws -> Int64 {
-    do { return try getInt64(key) } catch let e as FlexFailure where e.code == 23 {
-      return fallback
-    }
+    let at = try locate(n, key)
+    return try at < 0 ? fallback : intAt(n, at)
   }
 
   public func typeOf(_ key: FlexKey) throws -> FlexType {
@@ -389,17 +395,52 @@ public struct FlexMap: Sendable {
     FlexFloat64List(n: try typed(n, try find(n, key), 9))
   }
 
-  public func containsKey(_ key: FlexKey) throws -> Bool {
-    do {
-      _ = try find(n, key)
-      return true
-    } catch let e as FlexFailure where e.code == 23 { return false }
-  }
+  public func containsKey(_ key: FlexKey) throws -> Bool { try locate(n, key) >= 0 }
 
   public func getInt64Or(_ key: FlexKey, _ fallback: Int64) throws -> Int64 {
-    do { return try getInt64(key) } catch let e as FlexFailure where e.code == 23 {
-      return fallback
-    }
+    let at = try locate(n, key)
+    return try at < 0 ? fallback : intAt(n, at)
+  }
+
+  /// Position in this Map's UTF-8 key order; -1 if absent.
+  public func indexOf(_ key: String) throws -> Int { try locate(n, key) }
+
+  public func indexOf(_ key: FlexKey) throws -> Int { try locate(n, key) }
+
+  public func typeAt(_ at: Int) throws -> FlexType {
+    FlexType(rawValue: try kind(packed(n, try index(n, at)) >> 2))!
+  }
+
+  public func isNullAt(_ at: Int) throws -> Bool { try typeAt(at) == .nullValue }
+
+  public func getInt64At(_ at: Int) throws -> Int64 { try intAt(n, try index(n, at)) }
+
+  public func getFloat64At(_ at: Int) throws -> Double { try floatAt(n, try index(n, at)) }
+
+  public func getBoolAt(_ at: Int) throws -> Bool { try boolAt(n, try index(n, at)) }
+
+  public func getMapAt(_ at: Int) throws -> FlexMap {
+    FlexMap(n: try typed(n, try index(n, at), 6))
+  }
+
+  public func getListAt(_ at: Int) throws -> FlexList {
+    FlexList(n: try typed(n, try index(n, at), 7))
+  }
+
+  public func getStringAt(_ at: Int) throws -> FlexString {
+    FlexString(n: try typed(n, try index(n, at), 4))
+  }
+
+  public func getBytesAt(_ at: Int) throws -> FlexBytes {
+    FlexBytes(n: try typed(n, try index(n, at), 5))
+  }
+
+  public func getInt64ListAt(_ at: Int) throws -> FlexInt64List {
+    FlexInt64List(n: try typed(n, try index(n, at), 8))
+  }
+
+  public func getFloat64ListAt(_ at: Int) throws -> FlexFloat64List {
+    FlexFloat64List(n: try typed(n, try index(n, at), 9))
   }
 
   public func keyAt(_ i: Int) throws -> FlexString {

@@ -173,7 +173,7 @@ int _compareBytes(Uint8List bytes, int at, Uint8List key, int budget) {
   return ((key.length + 1) << 2) | (bytes[at] == 0 ? 0 : 1);
 }
 
-int _find(_Node n, Object key) {
+int _locate(_Node n, Object key) {
   if (key is String) {
     _validate(key, key: true, maxBytes: n.owner.limits[0]);
   } else if (key is! FlexKey) {
@@ -195,7 +195,13 @@ int _find(_Node n, Object key) {
       hi = mid;
     }
   }
-  throw const FlexFailure(23);
+  return -1;
+}
+
+int _find(_Node n, Object key) {
+  final at = _locate(n, key);
+  if (at < 0) throw const FlexFailure(23);
+  return at;
 }
 
 sealed class _View implements Finalizable {
@@ -276,24 +282,42 @@ final class FlexMap extends _View {
   FlexFloat64List getFloat64List(Object key) =>
       FlexFloat64List._(_typed(_n, _find(_n, key), 9));
 
-  bool containsKey(Object key) {
-    try {
-      _find(_n, key);
-      return true;
-    } on FlexFailure catch (e) {
-      if (e.code == 23) return false;
-      rethrow;
-    }
-  }
+  bool containsKey(Object key) => _locate(_n, key) >= 0;
 
   int getInt64Or(Object key, int fallback) {
-    try {
-      return getInt64(key);
-    } on FlexFailure catch (e) {
-      if (e.code == 23) return fallback;
-      rethrow;
-    }
+    final at = _locate(_n, key);
+    return at < 0 ? fallback : _intAt(_n, at);
   }
+
+  /// Position in this Map's UTF-8 key order; -1 if absent.
+  int indexOf(Object key) => _locate(_n, key);
+
+  FlexType typeAt(int index) =>
+      FlexType.values[_kind(_packed(_n, _index(_n, index)) >> 2)];
+
+  bool isNullAt(int index) => typeAt(index) == FlexType.nullValue;
+
+  int getInt64At(int index) => _intAt(_n, _index(_n, index));
+
+  double getFloat64At(int index) => _floatAt(_n, _index(_n, index));
+
+  bool getBoolAt(int index) => _boolAt(_n, _index(_n, index));
+
+  FlexMap getMapAt(int index) => FlexMap._(_typed(_n, _index(_n, index), 6));
+
+  FlexList getListAt(int index) => FlexList._(_typed(_n, _index(_n, index), 7));
+
+  FlexString getStringAt(int index) =>
+      FlexString._(_typed(_n, _index(_n, index), 4));
+
+  FlexBytes getBytesAt(int index) =>
+      FlexBytes._(_typed(_n, _index(_n, index), 5));
+
+  FlexInt64List getInt64ListAt(int index) =>
+      FlexInt64List._(_typed(_n, _index(_n, index), 8));
+
+  FlexFloat64List getFloat64ListAt(int index) =>
+      FlexFloat64List._(_typed(_n, _index(_n, index), 9));
 
   FlexString keyAt(int index) {
     _index(_n, index);

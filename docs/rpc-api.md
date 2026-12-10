@@ -64,6 +64,8 @@ Kotlin 调用 Job 取消立即停止本地等待并通知 Rust，抛出 Cancella
 
 Android 通知复用线程已有的 JNI attachment；未附着的原生线程首次通知时以 daemon 附着，由 TLS 在线程退出时解除，不逐次 attach/detach。每次回调建立局部引用 frame 并清理 Java 异常，不跨线程保存 JNIEnv。DM 宿主在固定 root 线程启动 session 前附着、完成 VM 清理后再解除；JVM 已附着的线程保留原有归属。可运行的宿主示例见 `tests/dm/host.cc`，不修改外部 DM SDK。
 
+Flutter 标准宿主默认合并 root isolate 与平台主线程：Android/iOS 从 3.29 起，macOS 从 3.35 起。因此 Android root 的同步 Kotlin 调用复用 JVM 主线程已有的 attachment；后台 isolate 不因此变成主线程，同步 native handler 仍在调用线程执行。后台 MethodChannel 默认经 Engine 投递平台主线程并通过端口回包，不要求业务在 Dart root isolate 手动转发；Android 创建 channel 时可指定后台 TaskQueue，将 native handler 调度到其线程池，默认串行但不保证固定 OS 线程。需要 UI/指定 actor 的业务仍须自行调度。
+
 事件循环属于宿主 executor 的选择。Android 的 `ALooper` 不等于 `android.os.Looper`，单独 prepare 不能支持 Kotlin Handler；需要 Handler 时可让 DM executor 驻留 HandlerThread，wake 用 Handler.post，pump 始终回到同一线程。Apple 可用 CFRunLoopSource/Dispatch 唤醒固定 executor；Swift actor 的隔离仍遵循语言规则。此选择适用于宿主可控的 DM executor，不能据此迁移 Flutter Engine 管理的 root 线程。两者都不能自动消除指定其他线程/actor 的切换，亦不能通过阻塞或嵌套循环等待 Dart 回调。当前保留调用线程直接进入同步 native handler 的路径，不自动绑定 UI 线程。
 
 注册与发现异步。不存在的名称立即失败；lookup 成功也不保证调用时仍可用。撤销停止新调用，已投递的调用可以完成；旧 Connection 不绑定同名替代服务。`Flex.close()` 结束该接入的服务和待完成调用，已取得的 Map/子视图仍可读取。Native 宿主在其通信作用域结束时调用 close；Dart isolate 退出由内部监视器清理。

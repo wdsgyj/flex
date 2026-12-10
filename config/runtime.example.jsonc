@@ -93,7 +93,9 @@
       // 每个线程同时存在的 language writer 数量上限；线程退出会放弃未完成的 writer。 默认 128。
       "writers_per_thread": 128,
       // writer 首次元数据预留与语言绑定增长的最小申请量；实际值不超过 metadata_bytes。 默认 4096。
-      "initial_metadata_bytes": 4096
+      "initial_metadata_bytes": 4096,
+      // 是否完整验证数据 wire；默认 false。统一作用于构建发布、导入与跨进程接收。
+      "validate_data": false
     },
     "transport": {
       // 每进程活跃的跨进程 RPC 链路数上限；同进程直调不占此配额。 默认 64。

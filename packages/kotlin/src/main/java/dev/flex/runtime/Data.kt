@@ -303,7 +303,7 @@ private fun compare(o: DataOwner, at: Int, key: ByteArray, budget: Long): Int {
     }
 }
 
-private fun find(n: Node, key: Any): Int {
+private fun locate(n: Node, key: Any): Int {
     if (key is String) validateText(key, true, n.owner.limits[0])
     else if (key !is FlexKey) throw FlexFailure(25)
     var lo = 0
@@ -329,7 +329,13 @@ private fun find(n: Node, key: Any): Int {
             else -> hi = mid
         }
     }
-    throw FlexFailure(23)
+    return -1
+}
+
+private fun find(n: Node, key: Any): Int {
+    val at = locate(n, key)
+    if (at < 0) throw FlexFailure(23)
+    return at
 }
 
 open class FlexView internal constructor(internal val node: Node) {
@@ -412,35 +418,47 @@ class FlexMap internal constructor(n: Node) : FlexView(n) {
     fun getFloat64List(key: FlexKey): FlexFloat64List =
         FlexFloat64List(typed(node, find(node, key), 9))
 
-    fun containsKey(key: String): Boolean =
-        try {
-            find(node, key)
-            true
-        } catch (e: FlexFailure) {
-            if (e.code == 23) false else throw e
-        }
+    fun containsKey(key: String): Boolean = locate(node, key) >= 0
 
-    fun containsKey(key: FlexKey): Boolean =
-        try {
-            find(node, key)
-            true
-        } catch (e: FlexFailure) {
-            if (e.code == 23) false else throw e
-        }
+    fun containsKey(key: FlexKey): Boolean = locate(node, key) >= 0
 
-    fun getInt64Or(key: String, fallback: Long): Long =
-        try {
-            getInt64(key)
-        } catch (e: FlexFailure) {
-            if (e.code == 23) fallback else throw e
-        }
+    fun getInt64Or(key: String, fallback: Long): Long {
+        val at = locate(node, key)
+        return if (at < 0) fallback else intAt(node, at)
+    }
 
-    fun getInt64Or(key: FlexKey, fallback: Long): Long =
-        try {
-            getInt64(key)
-        } catch (e: FlexFailure) {
-            if (e.code == 23) fallback else throw e
-        }
+    fun getInt64Or(key: FlexKey, fallback: Long): Long {
+        val at = locate(node, key)
+        return if (at < 0) fallback else intAt(node, at)
+    }
+
+    /** Position in this Map's UTF-8 key order; -1 if absent. */
+    fun indexOf(key: String): Int = locate(node, key)
+
+    fun indexOf(key: FlexKey): Int = locate(node, key)
+
+    fun typeAt(at: Int): FlexType = FlexType.entries[kind(packed(node, index(node, at)).shr(2))]
+
+    fun isNullAt(at: Int): Boolean = typeAt(at) == FlexType.Null
+
+    fun getInt64At(at: Int): Long = intAt(node, index(node, at))
+
+    fun getFloat64At(at: Int): Double = floatAt(node, index(node, at))
+
+    fun getBoolAt(at: Int): Boolean = boolAt(node, index(node, at))
+
+    fun getMapAt(at: Int): FlexMap = FlexMap(typed(node, index(node, at), 6))
+
+    fun getListAt(at: Int): FlexList = FlexList(typed(node, index(node, at), 7))
+
+    fun getStringAt(at: Int): FlexString = FlexString(typed(node, index(node, at), 4))
+
+    fun getBytesAt(at: Int): FlexBytes = FlexBytes(typed(node, index(node, at), 5))
+
+    fun getInt64ListAt(at: Int): FlexInt64List = FlexInt64List(typed(node, index(node, at), 8))
+
+    fun getFloat64ListAt(at: Int): FlexFloat64List =
+        FlexFloat64List(typed(node, index(node, at), 9))
 
     fun keyAt(i: Int): FlexString {
         index(node, i)

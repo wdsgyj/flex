@@ -133,13 +133,12 @@ void fillList(FlexListBuilder b, List<Object?> input) {
 }
 
 // Deliberately exercise full conversion to ordinary Dart objects. This includes
-// key enumeration/conversion and repeated lookups required by the public API.
+// key conversion and indexed traversal without repeated binary searches.
 Object? materialize(Object view) {
   if (view is FlexMap) {
     final result = <String, Object?>{};
-    for (final key in view.keys) {
-      final name = key.toString();
-      result[name] = readValue(view, name, view.typeOf(name));
+    for (var i = 0; i < view.length; i++) {
+      result[view.keyAt(i).toString()] = readMapAt(view, i);
     }
     return result;
   }
@@ -148,6 +147,19 @@ Object? materialize(Object view) {
     for (var i = 0; i < list.length; i++) readValue(list, i, list.typeOf(i)),
   ];
 }
+
+Object? readMapAt(FlexMap view, int index) => switch (view.typeAt(index)) {
+  FlexType.nullValue => null,
+  FlexType.boolValue => view.getBoolAt(index),
+  FlexType.int64 => view.getInt64At(index),
+  FlexType.float64 => view.getFloat64At(index),
+  FlexType.string => view.getStringAt(index).toString(),
+  FlexType.bytes => view.getBytesAt(index).toBytes(),
+  FlexType.int64List => view.getInt64ListAt(index).toList(),
+  FlexType.float64List => view.getFloat64ListAt(index).toList(),
+  FlexType.map => materialize(view.getMapAt(index)),
+  FlexType.list => materialize(view.getListAt(index)),
+};
 
 Object? readValue(dynamic view, Object key, FlexType type) => switch (type) {
   FlexType.nullValue => null,
