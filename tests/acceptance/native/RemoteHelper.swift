@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 // Standalone macOS helper, linked to the same dynamic Core as the packaged host.
@@ -22,7 +23,7 @@ private actor RemoteService {
   init() throws { flex = try Flex() }
 
   func install() async throws {
-    registration = try await flex.register("remote.rpc") { call in
+    registration = try await flex.registerCall("remote.rpc") { call in
       switch call.method {
       case "echo": return call.args
       case "throw": throw NSError(domain: "unexpected.remote", code: 99)
@@ -32,7 +33,29 @@ private actor RemoteService {
       default: throw FlexRpcFailure.unknownMethod
       }
     }
-    _ = try await flex.registerAsync("remote.keep") { [self] call in try await handle(call) }
+    _ = try await flex.registerStream("remote.stream") { [self] call, output in
+      if call.method == "throw" {
+        throw FlexRpcFailure(
+          9004, message: "stream remote failure", remoteStackTrace: "stream-origin:42")
+      }
+      if call.method == "hold" {
+        try await Task.sleep(nanoseconds: 30_000_000_000)
+        return
+      }
+      if call.method == "reverse" {
+        let connection = try await flex.lookup("dart.stream")
+        let stream = try await connection.openStream("normal", call.args)
+        let counter = StreamCounter()
+        let subscription = stream.messages.sink(
+          receiveCompletion: { _ in }, receiveValue: { _ in counter.increment() })
+        try await stream.waitUntilDone()
+        withExtendedLifetime(subscription) {}
+        try await output.send(try flex.buildMap { try $0.putInt64("count", Int64(counter.value)) })
+      } else {
+        for _ in 0..<3 { try await output.send(call.args) }
+      }
+    }
+    _ = try await flex.registerCall("remote.keep") { [self] call in try await handle(call) }
   }
 
   func handle(_ call: FlexCall) async throws -> FlexMap {
@@ -73,7 +96,7 @@ private actor RemoteService {
     case "withdraw":
       try await registration?.unregister()
       registration = nil
-    case "replace": registration = try await flex.register("remote.rpc") { $0.args }
+    case "replace": registration = try await flex.registerCall("remote.rpc") { $0.args }
     case "die": exit(0)
     default: throw FlexRpcFailure.unknownMethod
     }
@@ -81,4 +104,13 @@ private actor RemoteService {
   }
 
   func close() async throws { try await flex.close() }
+}
+
+private final class StreamCounter: @unchecked Sendable {
+  private let lock = NSLock()
+  private var count = 0
+
+  var value: Int { lock.withLock { count } }
+
+  func increment() { lock.withLock { count += 1 } }
 }

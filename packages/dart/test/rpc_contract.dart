@@ -71,7 +71,7 @@ Future<void> _rpcContract(String? path, {bool native = false}) async {
   });
   var entered = 0;
   String? originalThrowStack;
-  final reg = await flex.register('dart.rpc', (call) {
+  final reg = await flex.registerCall('dart.rpc', (call) {
     entered++;
     switch (call.method) {
       case 'echo':
@@ -145,7 +145,7 @@ Future<void> _rpcContract(String? path, {bool native = false}) async {
     reason: 'business reason 中文',
   );
   ensure(custom.remoteStackTrace == 'origin-handler:42', 'Custom stack lost');
-  final forwarding = await flex.register(
+  final forwarding = await flex.registerCall(
     'dart.forward-error',
     (call) => connection.call('customError', call.args),
   );
@@ -199,7 +199,7 @@ Future<void> _rpcContract(String? path, {bool native = false}) async {
   await reg.unregister();
   ensure((await inflight).getInt64('n') == 42, 'Unregister broke inflight');
   await rpcError(33, () => connection.call('echo', args));
-  final newReg = await flex.register('dart.rpc', (call) {
+  final newReg = await flex.registerCall('dart.rpc', (call) {
     if (call.method == 'echo') return call.args;
     if (call.method == 'async') {
       return Future<FlexMap>.delayed(
@@ -283,7 +283,7 @@ Future<void> _rpcContract(String? path, {bool native = false}) async {
 Future<void> _worker(List<Object?> input) async {
   final path = input[0] as String?, ready = input[1] as SendPort;
   final flex = Flex(libraryPath: path);
-  await flex.register(
+  await flex.registerCall(
     'dart.worker.rpc',
     (call) => call.method == 'hold' ? Completer<FlexMap>().future : call.args,
   );
@@ -303,7 +303,7 @@ Future<void> workerExit(String? path, Flex client, FlexMap args) async {
   await rpcError(33, () => connection.call('echo', args));
   // Explicit replacement/hot restart never rebinds an old connection.
   final restarted = Flex(libraryPath: path);
-  await restarted.register('dart.worker.rpc', (call) => call.args);
+  await restarted.registerCall('dart.worker.rpc', (call) => call.args);
   await rpcError(33, () => connection.call('echo', args));
   ensure(
     (await (await client.lookup(

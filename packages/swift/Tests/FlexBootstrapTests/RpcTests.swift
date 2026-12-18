@@ -12,7 +12,7 @@ final class RpcTests: XCTestCase, @unchecked Sendable {
     let server = try Flex()
     let client = try Flex()
     let args = try server.buildMap { try $0.putInt64("n", 42) }
-    let registration = try await server.register("swift.rpc") { call in
+    let registration = try await server.registerCall("swift.rpc") { call in
       if call.method == "throw" { throw NSError(domain: "unexpected.swift", code: 77) }
       if call.method == "customError" {
         throw FlexRpcFailure(9001, message: "swift reason 中文😀", remoteStackTrace: "origin-swift:42")
@@ -72,7 +72,7 @@ final class RpcTests: XCTestCase, @unchecked Sendable {
         }
       }
     }
-    _ = try await server.registerAsync("swift.async") { call in
+    _ = try await server.registerCall("swift.async") { call in
       try await Task.sleep(nanoseconds: 20_000_000)
       if call.method == "throw" { throw FlexRpcFailure(9004, message: "async swift failure") }
       return call.args
@@ -116,7 +116,7 @@ final class RpcTests: XCTestCase, @unchecked Sendable {
       _ = try await connection.call("echo", args)
       XCTFail("Withdrawn")
     } catch let error as FlexRpcFailure { XCTAssertEqual(error.code, 33) }
-    _ = try await server.register("swift.rpc") { call in call.args }
+    _ = try await server.registerCall("swift.rpc") { call in call.args }
     do {
       _ = try await connection.call("echo", args)
       XCTFail("Old connection rebound")

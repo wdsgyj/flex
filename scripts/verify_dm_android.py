@@ -75,7 +75,7 @@ def main():
             run(adb+['logcat', '-c'])
             try:
                 capture(adb+['logcat', '-v', 'brief', '-s', 'FlexAcceptance:I', 'flutter:I', 'AndroidRuntime:E'],
-                        ['FLEX_DM_JNI_PASS', 'FLEX_DM_IDENTITY_PASS', 'FLEX_DM_E2E_PASS'],
+                        ['FLEX_DM_JNI_PASS', 'FLEX_DM_STREAM_PASS', 'FLEX_DM_IDENTITY_PASS', 'FLEX_DM_E2E_PASS'],
                         launch=lambda: run(adb+['shell', 'am', 'start', '-n', bundle+'/.MainActivity',
                                                '--ez', 'flexDmE2E', 'true']), diagnostics=True)
             finally:

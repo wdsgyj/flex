@@ -103,6 +103,8 @@ fn runtime_resource_configuration_contract() {
         json!({"call":{"error_stack_bytes":0}}),
         json!({"call":{"error_message_bytes":u64::MAX}}),
         json!({"call":{"error_stack_bytes":u64::MAX}}),
+        json!({"rpc":{"stream_sends":0}}),
+        json!({"rpc":{"stream_sends":i32::MAX as u64 + 1}}),
         json!({"registry":{"frame_bytes":65536}}),
         json!({"diagnostics":{"page_rows":1}}),
         json!({"data":{"max_depth":u64::MAX}}),
@@ -419,7 +421,7 @@ fn runtime_resource_configuration_contract() {
         0
     );
     flex_data_release(h);
-    let mut out = [0u64; 13];
+    let mut out = [0u64; 14];
     assert_eq!(
         unsafe { resources::flex_resource_limits(out.as_mut_ptr()) },
         0

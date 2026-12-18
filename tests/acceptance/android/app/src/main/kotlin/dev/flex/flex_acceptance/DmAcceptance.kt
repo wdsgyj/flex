@@ -12,7 +12,7 @@ internal object DmAcceptance {
     fun install() = runBlocking {
         val flex = Flex() // Load the shared Core and its JNI class before starting DM.
         System.loadLibrary("flex_dm_test")
-        flex.register("kotlin.dm") { call ->
+        flex.registerCall("kotlin.dm") { call ->
             check(Thread.currentThread().name == "flex-dm-root")
             when (call.method) {
                 "identity" ->

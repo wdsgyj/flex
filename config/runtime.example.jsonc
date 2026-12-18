@@ -39,7 +39,9 @@
       // 每个 Context 的注册数，默认 256。
       "context_registrations": 256,
       // 每个远程会话入站与出站请求合计，默认 1024。
-      "session_requests": 1024
+      "session_requests": 1024,
+      // 每个语言侧流同时等待的 send 数，含正在交付的一条；Rust 不排队消息。默认 64。
+      "stream_sends": 64
     },
     "bootstrap": {
       // 进程内 Context 数量上限；达到上限时 openContext 返回 ResourceExhausted。 默认 128。

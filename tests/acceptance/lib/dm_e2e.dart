@@ -56,7 +56,12 @@ Future<void> dmE2e(String corePath) async {
   final flex = Flex();
   final ready = Completer<void>();
   var reverseCalls = 0;
-  await flex.register('flutter.e2e', (call) async {
+  await flex.registerStream('flutter.stream', (call, output) async {
+    for (var i = 0; i < 3; i++) {
+      await output.send(call.args);
+    }
+  });
+  await flex.registerCall('flutter.e2e', (call) async {
     switch (call.method) {
       case 'echo':
         reverseCalls++;
@@ -116,6 +121,27 @@ Future<void> dmE2e(String corePath) async {
       Uint8List.fromList(List.generate(256 << 10, (i) => i & 255)),
     );
   });
+  final dmStream = await flex.lookup('dm.stream');
+  final stream = await dmStream.openStream('normal', args);
+  final streamMaps = await stream.messages.toList();
+  await stream.done;
+  check(
+    streamMaps.length == 3 &&
+        streamMaps.every((map) => map.getBytes('blob').length == 256 << 10),
+    'DM to Flutter stream payload',
+  );
+  final failed = await dmStream.openStream('throw', empty);
+  try {
+    await failed.messages.drain<void>();
+    throw StateError('Expected DM stream error');
+  } on FlexRpcFailure catch (error) {
+    check(
+      error.code == 9007 && error.remoteStackTrace == 'dm-stream:42',
+      'DM stream error details',
+    );
+  }
+  // ignore: avoid_print
+  print('FLEX_DM_STREAM_PASS');
   FlexMap? retained;
   for (final method in ['echo', 'async', 'reverse']) {
     final pending = dm.call(method, args);

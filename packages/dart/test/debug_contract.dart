@@ -9,7 +9,7 @@ void _require(bool v, String why) {
 Future<void> debugContract(String? path) async {
   final flex = Flex(libraryPath: path), debug = flex.debug;
   final completion = Completer<FlexMap>();
-  final registration = await flex.register(
+  final registration = await flex.registerCall(
     'debug.dart',
     (call) => completion.future.then((_) => call.args),
   );

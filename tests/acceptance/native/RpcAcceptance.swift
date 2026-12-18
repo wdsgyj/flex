@@ -1,3 +1,4 @@
+import Combine
 import Foundation
 
 // Shared by packaged iOS/macOS hosts. No Flutter channel carries RPC data.
@@ -7,7 +8,29 @@ enum RpcAcceptance {
   }
   static func install() async throws -> Flex {
     let flex = try Flex()
-    _ = try await flex.register("platform.rpc") { call in
+    _ = try await flex.registerStream("platform.stream") { call, output in
+      if call.method == "throw" {
+        throw FlexRpcFailure(
+          9004, message: "stream remote failure", remoteStackTrace: "stream-origin:42")
+      }
+      if call.method == "hold" {
+        try await Task.sleep(nanoseconds: 30_000_000_000)
+        return
+      }
+      if call.method == "reverse" {
+        let connection = try await flex.lookup("dart.stream")
+        let stream = try await connection.openStream("normal", call.args)
+        let counter = StreamCounter()
+        let subscription = stream.messages.sink(
+          receiveCompletion: { _ in }, receiveValue: { _ in counter.increment() })
+        try await stream.waitUntilDone()
+        withExtendedLifetime(subscription) {}
+        try await output.send(try flex.buildMap { try $0.putInt64("count", Int64(counter.value)) })
+      } else {
+        for _ in 0..<3 { try await output.send(call.args) }
+      }
+    }
+    _ = try await flex.registerCall("platform.rpc") { call in
       switch call.method {
       case "echo": return call.args
       case "throw": throw NSError(domain: "unexpected.native.failure", code: 99)
@@ -17,7 +40,7 @@ enum RpcAcceptance {
       default: throw FlexRpcFailure.unknownMethod
       }
     }
-    _ = try await flex.registerAsync("platform.async") { call in
+    _ = try await flex.registerCall("platform.async") { call in
       switch call.method {
       case "throwAsync":
         try await Task.sleep(nanoseconds: 1_000_000)
@@ -72,7 +95,7 @@ enum RpcAcceptance {
           throw FlexRpcFailure(36)
         } catch let error as FlexRpcFailure { try require(error.code == 32, "Native deadline") }
         let temporary = try Flex()
-        let registration = try await temporary.register("swift.temporary") { call in call.args }
+        let registration = try await temporary.registerCall("swift.temporary") { call in call.args }
         let old = try await flex.lookup("swift.temporary")
         let retained = try await old.call("echo", call.args).getMap("child")
         try await registration.unregister()
@@ -82,7 +105,7 @@ enum RpcAcceptance {
         } catch let error as FlexRpcFailure {
           try require(error.code == 33, "Native stale connection")
         }
-        _ = try await temporary.register("swift.temporary") { call in call.args }
+        _ = try await temporary.registerCall("swift.temporary") { call in call.args }
         do {
           _ = try await old.call("echo", call.args)
           throw FlexRpcFailure(36)
@@ -109,3 +132,12 @@ enum RpcAcceptance {
 }
 
 private actor RpcActor { func echo(_ map: FlexMap) -> FlexMap { map } }
+
+private final class StreamCounter: @unchecked Sendable {
+  private let lock = NSLock()
+  private var count = 0
+
+  var value: Int { lock.withLock { count } }
+
+  func increment() { lock.withLock { count += 1 } }
+}

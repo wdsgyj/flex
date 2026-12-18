@@ -77,14 +77,14 @@ internal object ResourceAcceptance {
         val server = Flex()
         val client = Flex()
         val method = "m".repeat(512)
-        server.register("resource.echo") { call ->
+        server.registerCall("resource.echo") { call ->
             check(call.method == method)
             call.args
         }
 
         val connection = client.lookup("resource.echo")
         check(connection.call(method, before).getString("key").toString() == "stable")
-        server.register("resource.error") { throw FlexRpcFailure(9001, "😀😀😀", "中文😀abc") }
+        server.registerCall("resource.error") { throw FlexRpcFailure(9001, "😀😀😀", "中文😀abc") }
         try {
             client.lookup("resource.error").call("throw", before)
             error("Expected configured error")

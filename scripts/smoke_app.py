@@ -73,8 +73,8 @@ def main():
     p.add_argument('--device', default='booted')
     p.add_argument('--app', type=pathlib.Path)
     a = p.parse_args()
-    required = ['FLEX_DART_DEBUG_PASS', 'FLEX_KOTLIN_DEBUG_PASS' if a.platform=='android' else 'FLEX_SWIFT_DEBUG_PASS', 'FLEX_DART_RPC_PASS', 'FLEX_KOTLIN_RPC_PASS' if a.platform=='android' else 'FLEX_SWIFT_RPC_PASS', 'FLEX_DART_DATA_PASS', 'FLEX_KOTLIN_DATA_PASS' if a.platform=='android' else 'FLEX_SWIFT_DATA_PASS', 'FLEX_MULTI_ENGINE_PASS', f'FLEX_ACCEPTANCE_PASS {a.platform}']
-    if a.platform=='android':required += ['FLEX_KOTLIN_RESOURCES_PASS', 'FLEX_KOTLIN_COROUTINES_PASS', 'FLEX_SHARED_UPGRADE_PASS']
+    required = ['FLEX_STREAM_PASS', 'FLEX_DART_DEBUG_PASS', 'FLEX_KOTLIN_DEBUG_PASS' if a.platform=='android' else 'FLEX_SWIFT_DEBUG_PASS', 'FLEX_DART_RPC_PASS', 'FLEX_KOTLIN_RPC_PASS' if a.platform=='android' else 'FLEX_SWIFT_RPC_PASS', 'FLEX_DART_DATA_PASS', 'FLEX_KOTLIN_DATA_PASS' if a.platform=='android' else 'FLEX_SWIFT_DATA_PASS', 'FLEX_MULTI_ENGINE_PASS', f'FLEX_ACCEPTANCE_PASS {a.platform}']
+    if a.platform=='android':required += ['FLEX_KOTLIN_STREAM_PASS', 'FLEX_KOTLIN_RESOURCES_PASS', 'FLEX_KOTLIN_COROUTINES_PASS', 'FLEX_SHARED_UPGRADE_PASS']
     if a.platform!='ios':required.append('FLEX_REMOTE_RPC_PASS')
     if a.platform == 'macos':
         app = a.app or ROOT/'build/apps/macos/flex_acceptance.app'

@@ -559,15 +559,21 @@ class Flex {
     }
 
     /** Handler runs synchronously on the native calling thread. */
-    suspend fun register(name: String, handler: (FlexCall) -> FlexMap): Registration =
-        rpcClient().register(name, RpcHandler(handler))
+    suspend fun registerCall(name: String, handler: (FlexCall) -> FlexMap): Registration =
+        rpcClient().registerCall(name, RpcHandler(handler))
 
     /** Handler inherits scope's dispatcher; unregister/close cancels its children. */
-    suspend fun registerAsync(
+    suspend fun registerCall(
         name: String,
         scope: CoroutineScope,
         handler: suspend CoroutineScope.(FlexCall) -> FlexMap,
-    ): Registration = rpcClient().register(name, RpcHandler(scope, handler))
+    ): Registration = rpcClient().registerCall(name, RpcHandler(scope, handler))
+
+    suspend fun registerStream(
+        name: String,
+        scope: CoroutineScope,
+        handler: suspend CoroutineScope.(FlexCall, FlexOutput) -> Unit,
+    ): Registration = rpcClient().registerStream(name, RpcStreamHandler(scope, handler))
 
     suspend fun lookup(name: String): FlexConnection = rpcClient().lookup(name)
 

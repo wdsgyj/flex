@@ -13,7 +13,19 @@ Future<String> runPeer(String path) async {
   if (Platform.isAndroid) await checkAndroidJni(flex);
   final stop = Completer<void>();
   final flutter = await flex.lookup('flutter.e2e');
-  await flex.register('dm.e2e', (call) async {
+  await flex.registerStream('dm.stream', (call, output) async {
+    if (call.method == 'throw') {
+      throw const FlexRpcFailure(
+        9007,
+        message: 'DM stream failure',
+        remoteStackTrace: 'dm-stream:42',
+      );
+    }
+    for (var i = 0; i < 3; i++) {
+      await output.send(call.args);
+    }
+  });
+  await flex.registerCall('dm.e2e', (call) async {
     switch (call.method) {
       case 'identity':
         return flex.buildMap((b) {
@@ -47,6 +59,15 @@ Future<String> runPeer(String path) async {
   final echoed = await flutter.call('async', args);
   if (echoed.getString('origin').toString() != 'dm') {
     throw StateError('Flutter response changed DM arguments');
+  }
+  final stream = await (await flex.lookup(
+    'flutter.stream',
+  )).openStream('normal', args);
+  final messages = await stream.messages.toList();
+  await stream.done;
+  if (messages.length != 3 ||
+      messages.any((map) => map.getString('origin').toString() != 'dm')) {
+    throw StateError('Flutter to DM stream changed data');
   }
   await flutter.call('dmReady', args);
   await stop.future;

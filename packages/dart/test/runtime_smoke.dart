@@ -28,7 +28,7 @@ Future<void> main(List<String> args) async {
   final identity = core.instance;
   final entered = Completer<void>(), resume = Completer<void>();
   // The first RPC registration lazily creates the local runtime.
-  final registration = await flex.register('runtime.echo', (call) async {
+  final registration = await flex.registerCall('runtime.echo', (call) async {
     if (call.method == 'hold') {
       entered.complete();
       await resume.future;
@@ -92,7 +92,7 @@ Future<void> main(List<String> args) async {
       },
     );
     final fresh = Flex(libraryPath: path);
-    await fresh.register('fresh', (call) => call.args);
+    await fresh.registerCall('fresh', (call) => call.args);
     await fresh.close();
     await runtime.shutdown();
   } finally {

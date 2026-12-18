@@ -208,7 +208,7 @@ FutureOr<FlexMap> call(String method, FlexMap args);
 接收方示意：
 
 ```dart
-final registration = await Flex.register('app.settings', (call) {
+final registration = await Flex.registerCall('app.settings', (call) {
   return flex.buildMap((result) {
     result.putString('theme', 'dark');
   });
@@ -225,7 +225,7 @@ RPC 参数与结果均为 `FlexMap`，空结果返回空 Map，不支持任意�
 
 - 重复名称注册报错，不覆盖现有实例。
 - `lookup` 在目标不存在时报 `ServiceNotFound`，不隐式等待其出现；未来若增加等待服务，使用单独的显式接口。
-- `register` 返回注册对象，可 `unregister()` 撤销服务；该动作只表达停止接收新请求，不表达释放内存。
+- `registerCall` / `registerStream` 返回注册对象，可 `unregister()` 撤销服务；该动作只表达停止接收新请求，不表达释放内存。
 - 撤销后，在途调用建议允许继续完成；上下文结束或连接断开则按对应错误处理。
 - 旧 Connection 不自动绑定到后来注册的同名服务。
 - 同进程注册也需参与中心化命名仲裁；本地调用入口在注册成功后才公开可见。
@@ -753,3 +753,5 @@ ABI、各平台 socket/句柄/共享存储、Kotlin/Swift handler 包装和三�
 - [Dart NativeCallable.listener](https://api.dart.dev/dart-ffi/NativeCallable/NativeCallable.listener.html)
 
 实施时应锁定上游 commit 与发布版本，保留对应许可证和修改记录。以上上游主分支链接用于定位资料，不是构建依赖锁定。
+
+流式 RPC 使用 `registerStream` 与 `openStream`，输入单个 Map、输出 Map 广播流；普通 RPC 统一 `registerCall`，不保留旧别名。首次订阅启动、显式 close、异步 output 作用域及语言标准流差异见 [RPC API](rpc-api.md#单向流式-rpc)，传输和资源规则见 [RPC wire](rpc-wire.md#流会话)。

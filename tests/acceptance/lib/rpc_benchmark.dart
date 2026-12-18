@@ -88,7 +88,7 @@ final class RpcBenchmark {
       }
     }
     if (!localOnly) {
-      await flex.register('dart.remote', (call) => call.args);
+      await flex.registerCall('dart.remote', (call) => call.args);
       for (var i = 0; ; i++) {
         try {
           remote = await flex.lookup('remote.rpc');

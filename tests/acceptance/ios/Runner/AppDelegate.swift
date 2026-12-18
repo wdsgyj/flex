@@ -41,7 +41,7 @@ import UIKit
           )
           let flex = try Flex()
           nativeRpc = flex
-          _ = try await flex.register("bench.local") { call in
+          _ = try await flex.registerCall("bench.local") { call in
             guard try call.args.getInt64("n") == 42 else { throw FlexRpcFailure(36) }
             return call.args
           }

@@ -173,6 +173,40 @@ fn distinct_vm_notifiers_with_equal_port_ids_and_independent_context_exit() {
         flex_data_release(ok(6, to_a, 0, 0, ""));
     }
 
+    let stream_reg = ok(1, b, 1, 0, "");
+    core.execute(
+        10,
+        b,
+        json!({"name":"vm.stream","registration":stream_reg})
+            .to_string()
+            .as_bytes(),
+    )
+    .unwrap();
+    let stream_connection = lookup(a, "vm.stream");
+    let stream = ok(11, a, stream_connection, args, "");
+    let before_stream = *POSTS.lock().unwrap();
+    ok(12, stream, 0, 0, "values");
+    assert!(POSTS.lock().unwrap()[0] > before_stream[0]);
+    // Data/control events must continue to target the selected VM callback,
+    // even though both adapters report the same port number.
+    let event = take_event(a);
+    assert_eq!(event.kind, 8);
+    ok(13, stream, 0, 0, "values");
+    let invocation = take_event(b);
+    assert_eq!(invocation.kind, 4);
+    ok(10, stream, 0, 0, "");
+    flex_data_release(invocation.args);
+    ok(14, stream, 0, args, "");
+    let received = take_event(a);
+    assert_eq!(received.kind, 5);
+    flex_data_release(received.args);
+    ok(15, stream, 0, 0, "");
+    assert_eq!(take_event(b).kind, 6);
+    ok(17, stream, 0, 0, "");
+    assert_eq!(take_event(b).kind, 7);
+    assert_eq!(take_event(a).kind, 2);
+    assert_eq!(op(6, stream, 0, 0, ""), (0, 0));
+
     let pending = start(a, ab, args);
     // Explicit adapter teardown while both notification implementations remain
     // loaded. This does NOT model unloading a VM or quiescing copied callbacks.
@@ -205,4 +239,22 @@ fn distinct_vm_notifiers_with_equal_port_ids_and_independent_context_exit() {
     assert_eq!(snapshot["rpc"]["connections"], 0);
     assert_eq!(snapshot["data"]["handle_count"], 0);
     core.execute(7, host.handle, b"null").unwrap();
+}
+
+fn take_event(context: u64) -> FlexRpcEvent {
+    let mut event = FlexRpcEvent::default();
+    let mut bytes = vec![0; flex_runtime::resources::current().call.method_bytes];
+    assert_eq!(
+        unsafe {
+            flex_rpc_event(
+                context,
+                0,
+                &mut event,
+                bytes.as_mut_ptr(),
+                bytes.len() as u64,
+            )
+        },
+        0
+    );
+    event
 }

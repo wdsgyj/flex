@@ -1,10 +1,10 @@
 # 跨语言 RPC
 
-三语言共享同一份动态 Core；首次通信默认惰性初始化 local，无需宿主预先初始化。业务只使用 `Flex.register / lookup / FlexConnection.call`，参数和返回值均为 `FlexMap`。Dart 包不依赖 Flutter。
+三语言共享同一份动态 Core；首次通信默认惰性初始化 local，无需宿主预先初始化。业务只使用 `Flex.registerCall / registerStream / lookup / FlexConnection.call`，参数和返回值均为 `FlexMap`。Dart 包不依赖 Flutter。
 
 ```dart
 final flex = Flex();
-final registration = await flex.register('app.echo', (call) {
+final registration = await flex.registerCall('app.echo', (call) {
   if (call.method != 'echo') throw FlexRpcFailure.unknownMethod;
   return call.args;
 });
@@ -18,7 +18,7 @@ await flex.close();
 
 ```swift
 let flex = try Flex()
-let registration = try await flex.register("app.echo") { call in
+let registration = try await flex.registerCall("app.echo") { call in
   guard call.method == "echo" else { throw FlexRpcFailure.unknownMethod }
   return call.args
 }
@@ -33,7 +33,7 @@ try await flex.close()
 lifecycleScope.launch {
     val flex = Flex()
     try {
-        val registration = flex.registerAsync("app.echo", lifecycleScope) { call ->
+        val registration = flex.registerCall("app.echo", lifecycleScope) { call ->
             if (call.method != "echo") throw FlexRpcFailure.unknownMethod
             // 继承 scope 的 dispatcher；耗时工作可用 withContext(Dispatchers.Default)。
             call.args
@@ -49,12 +49,12 @@ lifecycleScope.launch {
 
 | 能力 | Dart | Swift | Kotlin |
 | --- | --- | --- | --- |
-| handler | `FutureOr<FlexMap>` | `register`、`registerAsync` | 同步 `register`、协程 `registerAsync(name, scope)` |
+| handler | `FutureOr<FlexMap>` | `registerCall` 同步/async 重载 | 同步 `registerCall`、协程 `registerCall(name, scope)` |
 | 调用 | `FutureOr<FlexMap>` | `async throws` | `suspend call` |
 | 取消 | `FlexCancellation` | `FlexCancellation`、Task 取消 | 标准 Job 取消、`withTimeout` |
 | handler 检查 | `call.isCanceled` | `call.isCanceled` | `call.isCanceled`、协程 `ensureActive()` |
 
-Kotlin 使用官方 `kotlinx.coroutines` 1.10.2；注册、发现、调用、注销、关闭、初始化与诊断均为 suspend，不阻塞 UI 等待。`register` 的同步业务在 native 调用线程直接执行；`registerAsync` 要求带 Job 的 CoroutineScope，为每个注册建立受该 scope 管理的 SupervisorJob，每次调用是独立子协程，单次异常转为 RPC 错误，不取消其他调用或业务 scope。dispatcher 由 scope 决定，支持 lifecycleScope/viewModelScope；无指定 dispatcher 的 scope 遵循标准协程默认调度。Swift async handler 可自行调用 actor。
+Kotlin 使用官方 `kotlinx.coroutines` 1.10.2；注册、发现、调用、注销、关闭、初始化与诊断均为 suspend，不阻塞 UI 等待。`registerCall` 的同步业务在 native 调用线程直接执行；协程重载 `registerCall(name, scope)` 要求带 Job 的 CoroutineScope，为每个注册建立受该 scope 管理的 SupervisorJob，每次调用是独立子协程，单次异常转为 RPC 错误，不取消其他调用或业务 scope。dispatcher 由 scope 决定，支持 lifecycleScope/viewModelScope；无指定 dispatcher 的 scope 遵循标准协程默认调度。Swift async handler 可自行调用 actor。
 
 Kotlin 调用 Job 取消立即停止本地等待并通知 Rust，抛出 CancellationException；`withTimeout` 抛出 TimeoutCancellationException。RPC `timeoutMillis` 到期或对方取消 handler 则抛出 FlexRpcFailure（32/31），不取消调用方 Job。调用方取消/期限不能保证中断对方执行。注销/关闭会取消所管理的异步 handler；业务 scope 取消也会取消所属 handler，但不自动注销名称，注册仍由 unregister/close 管理。已取消 scope 上尚未启动的调用也返回 31，不会悬挂。
 
@@ -89,6 +89,34 @@ Swift：`throw FlexRpcFailure(9001, message: "余额不足")`；Kotlin：`throw 
 
 主要代码：10 DuplicateService、11 ServiceNotFound、13 ResourceExhausted、31 Canceled、32 DeadlineExceeded、33 EndpointGone、34 ContextClosed、35 UnknownMethod、36 HandlerFailure、37 PeerUnavailable、38 OutcomeUnknown（请求已提交但断连，可能已经执行）。其他运行时错误沿用 ABI 代码；自定义业务错误使用非零 u32，30 为内部 Pending，不可用作终态错误。取消/期限表示停止等待，不保证停止对方执行；迟到结果被消费，不自动重试。
 
+## 单向流式 RPC
+
+流式 RPC 只支持服务端输出：调用方使用 `connection.openStream(method, args)`，生产方使用 `registerStream` 注册异步 handler。输入仍是一个 `FlexMap`，输出是零个或多个 `FlexMap`；没有输入流和双向流。
+
+```dart
+final registration = await flex.registerStream('app.events', (call, output) async {
+  for (var i = 0; i < 3; i++) {
+    await output.send(flex.buildMap((b) => b.putInt64('index', i)));
+  }
+});
+final connection = await flex.lookup('app.events');
+final stream = await connection.openStream('events', args);
+final subscription = stream.messages.listen((map) { /* broadcast, no replay */ });
+await stream.done;
+await subscription.cancel();
+stream.close();
+```
+
+Swift 对应 `registerStream` 的 `async throws` handler、`stream.messages: AnyPublisher<FlexMap, FlexRpcFailure>` 与 `waitUntilDone()`；Kotlin 对应 `registerStream(name, scope) { call, output -> output.send(map) }`、`messages: Flow<FlexMap>` 与 `awaitDone()`。三种语言的 `FlexOutput.send` 都必须在 handler 的异步代码块中等待完成，handler 返回或抛错后 output 立即失效。
+
+首次完整订阅才启动 handler；只等待 `done` 不启动。多个订阅者共享同一生产会话，取消订阅不会关闭会话；消息不回放，迟到订阅者只看到后续消息。`close()` 幂等地结束整个会话，关闭后再次订阅得到 `StreamClosed`。正常完成结束消息流，handler 异常同时结束消息流和完成等待，并携带错误码、message、远端调用栈。监听者抛出的异常留在语言层，不影响生产者。
+
+期限从 `openStream` 起计算，包含等待首次监听的时间；缺省无期限。Prepared/Running 流均占 RPC 请求配额。每个输出同时等待的 send 数由 `resources.rpc.stream_sends` 控制，默认 64，含正在交付的一条；超限立即报 13，不积压到 Rust。没有额外隐式 idle/ACK 超时，业务应为可能永久暂停的操作指定期限。调用失败不自动重试；39 为调用模式不匹配，40 为 output/stream 已关闭。
+
+Rust 不建立流消息 backlog，只在语言绑定中串行化 send，并等待语言入口接受当前消息；Kotlin 使用无 replay、无额外容量的 SharedFlow，Swift 遵循 Combine demand 可能丢弃消息，Dart 使用 broadcast StreamController。`send` 完成表示消费语言入口接受，不能理解为用户 listener 已处理。Dart 的标准 StreamController 可以内部排队，Kotlin collector 的异常不会回传给 emit，Swift listener/demand 遵循 Combine。Swift 数据交付在语言侧串行队列执行，不阻塞 Rust reader/worker；Kotlin 由绑定 coroutine 交给 SharedFlow。
+
+跨进程使用独立的 StreamOpen/Ready/Start/Data/Accepted/End 控制，仍由相同 Inline/Shared 数据平面传输。
+
 ## 内部约束
 
 发现操作与路由发布通过管理锁串行；业务调用不持有该锁。Handler 在发布前安装，注册失败回滚。请求先 prepare，再安装调用方 waiter，最后 start；结果只取一次。立即完成可在 start 返回前发生，Dart 随后直接取值；其他路径通过通知完成。
@@ -100,6 +128,8 @@ Native 使用进程存续的 C/JNI trampoline 和数字标识；Dart 使用 `Dar
 消息复用数据 Core 的不可变 Owner，数据寿命独立于请求。根 Map 直接传递视图；语言中的嵌套 Map 作为独立 RPC 根发送时，当前实现可能重新编码。不承诺复制次数、回收时机或归还 OS 的行为。
 
 当前默认上限：1024 个注册、4096 个 Connection、4096 个未取走的请求、方法 UTF-8 长度 256 字节、最长期限 24 小时。宿主可配置进程、Context 和 Session 配额，各层共同约束；见 [bootstrap](bootstrap-abi.md)。统一只读 `flex.debug` 查询数量、归属和持有关系，默认关闭，不采集正文/方法。
+
+流式测试入口：`runtime/tests/stream.rs`、`rpc_vm.rs`、`rpc::stream::tests`；Dart `stream_contract.dart` 复用于 CLI、Flutter App 和跨进程 helper，Swift `StreamTests`，Android 真机/模拟器 `StreamAcceptance`。`verify.py apple` 包含 JIT/AOT 流回归与 helper 退出；`smoke_app.py` 要求流验收标记。`verify_dm.py / verify_dm_android.py` 验证真实独立 VM 间的双向流、大对象及远端异常。
 
 P5 交付同进程 RPC，P6 增加 Android/macOS 直连，P7 自动选择 Inline/Shared 并保持视图存续；公共 API 不暴露传输和回收操作。
 

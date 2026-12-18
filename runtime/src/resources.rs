@@ -446,6 +446,7 @@ impl Config {
         ];
         self.storage.valid()
             && self.rpc.valid()
+            && self.rpc.stream_sends <= i32::MAX as usize
             && millis.into_iter().all(|ms| {
                 std::time::Instant::now()
                     .checked_add(std::time::Duration::from_millis(ms as u64))
@@ -475,7 +476,7 @@ impl Config {
             && self
                 .rpc
                 .requests
-                .checked_mul(2)
+                .checked_mul(5)
                 .and_then(|n| n.checked_add(self.rpc.registrations))
                 .is_some()
     }
@@ -484,7 +485,7 @@ impl Config {
 /// Binding-only snapshot, once per builder/owner, never per field operation.
 ///
 /// # Safety
-/// `out` must point to thirteen aligned writable u64 entries, valid for this call.
+/// `out` must point to fourteen aligned writable u64 entries, valid for this call.
 #[unsafe(no_mangle)]
 pub unsafe extern "C" fn flex_resource_limits(out: *mut u64) -> u32 {
     crate::abi::data_boundary(|| {
@@ -507,6 +508,7 @@ pub unsafe extern "C" fn flex_resource_limits(out: *mut u64) -> u32 {
             c.bootstrap.binding_workers as u64,
             c.call.error_message_bytes as u64,
             c.call.error_stack_bytes as u64,
+            c.rpc.stream_sends as u64,
         ];
         unsafe {
             std::ptr::copy_nonoverlapping(values.as_ptr(), out, values.len());

@@ -95,6 +95,6 @@ VS Code 已配置 Dart/Rust/Swift 保存时格式化（需对应官方扩展）�
 
 Release 按体积优化并 strip；Apple 保留匹配 UUID 的 dSYM，Android 保留匹配 Build ID 的未剥离 Core，验收应用另保留 Dart AOT 符号与 Android R8 mapping。符号随对应产物存放（XCFramework 内、`build/native/`、`build/symbols/android/` 或 `build/apps/<平台>/symbols/`）。每个交付项仅保留最新成功构建的一套产物与符号，失败构建不替换旧套件，中间文件自动清理。
 
-同进程 RPC 的三语言用法、线程及取消契约见 [RPC API](docs/rpc-api.md)。
+普通调用统一 `registerCall`；单向流式使用 `registerStream / openStream`，消息广播且不回放，`close()` 显式结束会话。三语言用法、线程及取消契约见 [RPC API](docs/rpc-api.md)。
 
 性能以[实测](docs/data-api.md#端到端采样)为准：复用、局部读取和嵌套记录构建有收益；小请求固定开销、数值数组、字符串及完整物化仍需按场景判断。iOS 模拟器及 Android 真机复测显示每次构建的收益随载荷和运行环境而变；未干预高频压力曾触发资源配额，受控延迟数据不能代替持续压力验收。发布归档位于 `build/release/`，只保留最新版本；不自动上传外部服务。

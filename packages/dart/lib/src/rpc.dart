@@ -32,6 +32,8 @@ class FlexRpcFailure implements Exception {
         36: 'HandlerFailure',
         37: 'PeerUnavailable',
         38: 'OutcomeUnknown',
+        39: 'InvocationModeMismatch',
+        40: 'StreamClosed',
       }[code] ??
       'RuntimeFailure';
 
@@ -100,6 +102,12 @@ final class FlexConnection implements Finalizable {
     );
   }
 
+  Future<FlexStream> openStream(
+    String method,
+    FlexMap args, {
+    Duration? timeout,
+  }) => _client.openStream(_token, method, args, timeout);
+
   FutureOr<FlexMap> call(
     String method,
     FlexMap args, {
@@ -151,6 +159,10 @@ final class _RpcClient {
   final ReceivePort _port = ReceivePort();
   final Map<int, FutureOr<FlexMap> Function(FlexCall)> _handlers = {};
   final Map<int, _Waiter> _waiters = {};
+  final Map<int, Future<void> Function(FlexCall, FlexOutput)> _streamHandlers =
+      {};
+  final Map<int, FlexStream> _streams = {};
+  final Map<int, FlexOutput> _outputs = {};
   bool _closed = false;
   late final _RpcD _native = flex._core.library.lookupFunction<_RpcN, _RpcD>(
     'flex_rpc',
@@ -223,13 +235,29 @@ final class _RpcClient {
     return r.$2;
   }
 
-  Future<Registration> register(
+  Future<Registration> registerCall(
     String name,
     FutureOr<FlexMap> Function(FlexCall) handler,
+  ) => _register(name, handler, null);
+
+  Future<Registration> registerStream(
+    String name,
+    Future<void> Function(FlexCall, FlexOutput) handler,
+  ) => _register(name, null, handler);
+
+  Future<Registration> _register(
+    String name,
+    FutureOr<FlexMap> Function(FlexCall)? handler,
+    Future<void> Function(FlexCall, FlexOutput)? streamHandler,
   ) async {
     if (_closed) throw const FlexRpcFailure(34);
-    final token = _checked(1, context.internalHandle);
-    _handlers[token] = handler;
+    final token = _checked(
+      1,
+      context.internalHandle,
+      streamHandler == null ? 0 : 1,
+    );
+    if (handler != null) _handlers[token] = handler;
+    if (streamHandler != null) _streamHandlers[token] = streamHandler;
     try {
       final e = await context.binding.command(
         10,
@@ -239,6 +267,7 @@ final class _RpcClient {
       return Registration._(this, e);
     } catch (error) {
       _handlers.remove(token);
+      _streamHandlers.remove(token);
       _op(2, context.internalHandle, token);
       if (error is boot.BootstrapFailure) throw FlexRpcFailure(error.code);
       rethrow;
@@ -255,9 +284,44 @@ final class _RpcClient {
         input: name,
       );
     } on boot.BootstrapFailure catch (error) {
-      throw FlexRpcFailure(error.code);
+      throw FlexRpcFailure(_closed ? 34 : error.code);
+    }
+    if (_closed) {
+      _op(3, e.handle);
+      throw const FlexRpcFailure(34);
     }
     return FlexConnection._(this, e.handle);
+  }
+
+  Future<FlexStream> openStream(
+    int connection,
+    String method,
+    FlexMap args,
+    Duration? timeout,
+  ) async {
+    if (_closed) throw const FlexRpcFailure(34);
+    final ms = timeout?.inMilliseconds ?? 0;
+    if (method.isEmpty ||
+        method.contains('\u0000') ||
+        utf8.encode(method).length > flex._core.resourceLimits()[6] ||
+        ms < 0 ||
+        ms > flex._core.resourceLimits()[7])
+      throw const FlexRpcFailure(1);
+    _sameCore(args);
+    final token = args._rpcToken();
+    late final int request;
+    try {
+      request = _checked(11, context.internalHandle, connection, token);
+    } finally {
+      flex._core.release(token);
+    }
+    final stream = FlexStream._(this, request, method);
+    _streams[request] = stream;
+    final configured = _op(12, request, ms, 0, method);
+    if (configured.$1 != 0) {
+      _op(8, request);
+    }
+    return stream._ready.future;
   }
 
   FutureOr<FlexMap> call(
@@ -321,9 +385,64 @@ final class _RpcClient {
         final e = p.ref, request = e.request;
         if (e.kind == 3) {
           _handlers.remove(e.registration);
+          _streamHandlers.remove(e.registration);
+          continue;
+        }
+        if (e.kind == 8) {
+          _streams[request]?._ready.complete(_streams[request]);
+          continue;
+        }
+        if (e.kind == 6) {
+          _outputs[request]?._accepted();
+          continue;
+        }
+        if (e.kind == 7) {
+          _outputs.remove(request)?._stop();
+          continue;
+        }
+        if (e.kind == 5) {
+          final map = FlexMap._(_root(_Owner(flex._core, e.args)));
+          _streams[request]?._accept(map);
+          _op(15, request);
+          continue;
+        }
+        if (e.kind == 4) {
+          _op(10, request);
+          final args = FlexMap._(_root(_Owner(flex._core, e.args)));
+          final method = utf8.decode(methodBytes.asTypedList(e.length));
+          final handler = _streamHandlers[e.registration];
+          final output = FlexOutput._(this, request);
+          _outputs[request] = output;
+          unawaited(
+            Future<void>.sync(() {
+              if (handler == null) throw const FlexRpcFailure(33);
+              if (_op(9, request).$1 != 0) {
+                output._stop();
+                throw const FlexRpcFailure(40);
+              }
+              return handler(FlexCall._(method, args, this, request), output);
+            }).then<void>(
+              (_) {
+                output._stop();
+                _outputs.remove(request);
+                _op(17, request);
+              },
+              onError: (Object error, StackTrace stack) {
+                output._stop();
+                _outputs.remove(request);
+                _fail(request, error, stack);
+              },
+            ),
+          );
           continue;
         }
         if (e.kind == 2) {
+          final stream = _streams.remove(request);
+          if (stream != null) {
+            final result = _op(6, request);
+            stream._finish(result.$1 == 0 ? null : _failure(result));
+            continue;
+          }
           final waiter = _waiters.remove(request);
           if (waiter == null) continue;
           waiter.detach();
@@ -452,6 +571,15 @@ final class _RpcClient {
     }
     _waiters.clear();
     _handlers.clear();
+    _streamHandlers.clear();
+    for (final stream in _streams.values) {
+      stream._finish(const FlexRpcFailure(34));
+    }
+    _streams.clear();
+    for (final output in _outputs.values) {
+      output._stop();
+    }
+    _outputs.clear();
     await context.close();
   }
 }

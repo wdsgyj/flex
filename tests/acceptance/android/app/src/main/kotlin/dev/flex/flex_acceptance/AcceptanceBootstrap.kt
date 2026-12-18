@@ -51,6 +51,7 @@ internal object AcceptanceBootstrap {
             nativeContext = core.openContext("acceptance.kotlin")
             nativeContext!!.register("platform.native")
             nativeRpc = RpcAcceptance.install()
+            StreamAcceptance.run()
             remoteContext = context.applicationContext
             restartRemote()
             repeat(2) {

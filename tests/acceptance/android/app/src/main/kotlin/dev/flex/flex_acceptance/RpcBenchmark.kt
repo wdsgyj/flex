@@ -64,7 +64,7 @@ internal object RpcBenchmark {
                 BootstrapBinding().command(1, input = config)
                 val runtime = Flex()
                 flex = runtime
-                runtime.register("bench.local") { call ->
+                runtime.registerCall("bench.local") { call ->
                     check(call.args.getInt64("n") == 42L)
                     if (call.method == "threadIdentity") {
                         runtime.buildMap {
@@ -77,7 +77,7 @@ internal object RpcBenchmark {
                         }
                     } else call.args
                 }
-                runtime.registerAsync("bench.reverse", scope) { call ->
+                runtime.registerCall("bench.reverse", scope) { call ->
                     if (call.method == "prepare") {
                         reverse = runtime.lookup("dart.remote")
                         call.args

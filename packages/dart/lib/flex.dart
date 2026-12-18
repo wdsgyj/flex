@@ -14,6 +14,7 @@ part 'src/data_views.dart';
 part 'src/data_builders.dart';
 part 'src/data_writer.dart';
 part 'src/rpc.dart';
+part 'src/stream.dart';
 part 'src/debug.dart';
 part 'src/runtime.dart';
 
@@ -114,10 +115,15 @@ final class Flex {
 
   FlexDebug get debug => FlexDebug._(_path);
 
-  Future<Registration> register(
+  Future<Registration> registerCall(
     String name,
     FutureOr<FlexMap> Function(FlexCall) handler,
-  ) async => (await _client).register(name, handler);
+  ) async => (await _client).registerCall(name, handler);
+
+  Future<Registration> registerStream(
+    String name,
+    Future<void> Function(FlexCall, FlexOutput) handler,
+  ) async => (await _client).registerStream(name, handler);
 
   Future<FlexConnection> lookup(String name) async =>
       (await _client).lookup(name);

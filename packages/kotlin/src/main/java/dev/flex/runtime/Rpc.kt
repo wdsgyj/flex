@@ -51,6 +51,8 @@ class FlexRpcFailure(
                 36 to "HandlerFailure",
                 37 to "PeerUnavailable",
                 38 to "OutcomeUnknown",
+                39 to "InvocationModeMismatch",
+                40 to "StreamClosed",
             )[code] ?: "RuntimeFailure($code)"
     }
 }
@@ -72,6 +74,9 @@ internal constructor(
 
 class FlexConnection internal constructor(private val client: RpcClient, private val token: Long) {
     private val cleanup = ConnectionReaper.attach(this, token)
+
+    suspend fun openStream(method: String, args: FlexMap, timeoutMillis: Long = 0): FlexStream =
+        client.openStream(token, method, args, timeoutMillis)
 
     /** Job cancellation stops waiting and signals Rust; execution already started may continue. */
     suspend fun call(method: String, args: FlexMap, timeoutMillis: Long = 0): FlexMap =
@@ -195,6 +200,9 @@ private fun errorPrefix(text: String, limit: Int): String {
 
 internal class RpcClient(val context: BootstrapContext) {
     private val handlers = ConcurrentHashMap<Long, RpcHandler>()
+    private val streamHandlers = ConcurrentHashMap<Long, RpcStreamHandler>()
+    private val streams = ConcurrentHashMap<Long, FlexStream>()
+    private val outputs = ConcurrentHashMap<Long, FlexOutput>()
     private val waiters = ConcurrentHashMap<Long, CancellableContinuation<FlexMap>>()
 
     @Volatile private var closed = false
@@ -221,15 +229,26 @@ internal class RpcClient(val context: BootstrapContext) {
         return result[1]
     }
 
-    suspend fun register(name: String, handler: RpcHandler): Registration {
+    suspend fun registerCall(name: String, handler: RpcHandler): Registration =
+        register(name, handler, null)
+
+    suspend fun registerStream(name: String, handler: RpcStreamHandler): Registration =
+        register(name, null, handler)
+
+    private suspend fun register(
+        name: String,
+        handler: RpcHandler?,
+        streamHandler: RpcStreamHandler?,
+    ): Registration {
         var token = 0L
         var endpoint: BootstrapReply? = null
         try {
             currentCoroutineContext().ensureActive()
             synchronized(waiters) {
                 if (closed) throw FlexRpcFailure(34)
-                token = rpc(1, context.handle)
-                handlers[token] = handler
+                token = rpc(1, context.handle, if (streamHandler == null) 0 else 1)
+                if (handler != null) handlers[token] = handler
+                if (streamHandler != null) streamHandlers[token] = streamHandler
             }
             endpoint =
                 context.binding.command(
@@ -241,7 +260,9 @@ internal class RpcClient(val context: BootstrapContext) {
             if (closed) throw FlexRpcFailure(34)
             return Registration(this, endpoint, token)
         } catch (error: Throwable) {
-            handler.cancel()
+            handler?.cancel()
+            streamHandler?.cancel()
+            streamHandlers.remove(token)
             handlers.remove(token)
             withContext(NonCancellable) {
                 if (endpoint != null)
@@ -262,16 +283,56 @@ internal class RpcClient(val context: BootstrapContext) {
                 throw rpcFailure(error)
             } finally {
                 handlers.remove(token)?.cancel()
+                streamHandlers.remove(token)?.cancel()
             }
             Unit
         }
 
     suspend fun lookup(name: String): FlexConnection {
         currentCoroutineContext().ensureActive()
+        if (closed) throw FlexRpcFailure(34)
         return try {
-            FlexConnection(this, context.binding.command(11, context.handle, name).handle)
+            val connection = context.binding.command(11, context.handle, name).handle
+            if (closed) {
+                NativeBridge.rpc(3, connection, 0, 0, null)
+                throw FlexRpcFailure(34)
+            }
+            FlexConnection(this, connection)
         } catch (error: Throwable) {
+            if (closed && error !is CancellationException) throw FlexRpcFailure(34)
             throw rpcFailure(error)
+        }
+    }
+
+    suspend fun openStream(
+        connection: Long,
+        method: String,
+        args: FlexMap,
+        timeoutMillis: Long,
+    ): FlexStream {
+        currentCoroutineContext().ensureActive()
+        if (
+            method.isEmpty() ||
+                method.indexOf(0.toChar()) >= 0 ||
+                method.toByteArray(Charsets.UTF_8).size > NativeBridge.resourceLimits()[6] ||
+                timeoutMillis < 0 ||
+                timeoutMillis > NativeBridge.resourceLimits()[7]
+        )
+            throw FlexRpcFailure(1)
+        val stream: FlexStream
+        val request: Long
+        synchronized(waiters) {
+            if (closed) throw FlexRpcFailure(34)
+            request = args.rpcBorrow { rpc(11, context.handle, connection, it) }
+            stream = FlexStream(this, request, method)
+            streams[request] = stream
+        }
+        try {
+            rpc(12, request, timeoutMillis, 0, method)
+            return stream.ready.await()
+        } catch (error: Throwable) {
+            NativeBridge.rpc(8, request, 0, 0, null)
+            throw error
         }
     }
 
@@ -360,9 +421,70 @@ internal class RpcClient(val context: BootstrapContext) {
         val kind = e.getInt(24)
         if (kind == 3) {
             handlers.remove(e.getLong(8))?.cancel()
+            streamHandlers.remove(e.getLong(8))?.cancel()
+            return
+        }
+        if (kind == 8) {
+            streams[id]?.let { it.ready.complete(it) }
+            return
+        }
+        if (kind == 6) {
+            outputs[id]?.accepted()
+            return
+        }
+        if (kind == 7) {
+            outputs.remove(id)?.stop(true)
+            return
+        }
+        if (kind == 5) {
+            streams[id]?.accept(adoptMap(e.getLong(16)))
+            return
+        }
+        if (kind == 4) {
+            try {
+                val args = adoptMap(e.getLong(16))
+                val method = String(bytes, 32, e.getInt(28), Charsets.UTF_8)
+                val handler = streamHandlers[e.getLong(8)] ?: throw FlexRpcFailure(33)
+                NativeBridge.rpc(10, id, 0, 0, null)
+                val output = FlexOutput(id)
+                outputs[id] = output
+                val job =
+                    handler.scope.launch(start = kotlinx.coroutines.CoroutineStart.LAZY) {
+                        try {
+                            handler.body(this, FlexCall(method, args, id), output)
+                            output.stop()
+                            NativeBridge.rpc(17, id, 0, 0, null)
+                        } catch (error: Throwable) {
+                            output.stop()
+                            complete(id, null, error)
+                        } finally {
+                            outputs.remove(id, output)
+                        }
+                    }
+                output.job = job
+                job.invokeOnCompletion { error ->
+                    if (error != null) {
+                        output.stop()
+                        outputs.remove(id, output)
+                        complete(id, null, error)
+                    }
+                }
+                if (NativeBridge.rpc(9, id, 0, 0, null)[0] != 0L) output.stop(true)
+                job.start()
+            } catch (error: Throwable) {
+                complete(id, null, error)
+            }
             return
         }
         if (kind == 2) {
+            val stream = streams.remove(id)
+            if (stream != null) {
+                val result = NativeBridge.rpc(6, id, 0, 0, null)
+                stream.finish(
+                    if (result[0] == 0L) null else receivedFailure(result[0].toInt(), result[1])
+                )
+                return
+            }
             val waiter = synchronized(waiters) { waiters.remove(id) } ?: return
             val result = NativeBridge.rpc(6, id, 0, 0, null)
             if (result[0] == 0L) {
@@ -404,6 +526,12 @@ internal class RpcClient(val context: BootstrapContext) {
         clients.remove(context.handle)
         val removed = handlers.values.toList()
         handlers.clear()
+        streamHandlers.values.forEach { it.cancel() }
+        streamHandlers.clear()
+        streams.values.forEach { it.finish(FlexRpcFailure(34)) }
+        streams.clear()
+        outputs.values.forEach { it.stop(true) }
+        outputs.clear()
         removed.forEach { it.cancel() }
         pending.forEach {
             it.resumeWithException(FlexRpcFailure(34))

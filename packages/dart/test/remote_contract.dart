@@ -37,7 +37,7 @@ Future<void> remoteContract(String? path) async {
   var phase = 'setup';
   try {
     final flex = Flex(libraryPath: path);
-    await flex.register('dart.remote', (call) {
+    await flex.registerCall('dart.remote', (call) {
       switch (call.method) {
         case 'echo':
           return call.args;

@@ -94,10 +94,10 @@ final class _Core {
       >('flex_resource_limits');
 
   List<int> resourceLimits() {
-    final p = calloc<Uint64>(13);
+    final p = calloc<Uint64>(14);
     try {
       _check(_resourceLimits(p));
-      return List<int>.of(p.asTypedList(13));
+      return List<int>.of(p.asTypedList(14));
     } finally {
       calloc.free(p);
     }
