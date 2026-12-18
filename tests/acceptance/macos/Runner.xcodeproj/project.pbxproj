@@ -41,6 +41,7 @@
 E8DB00000000000000000002 /* Debug.swift in Sources */ = {isa = PBXBuildFile; fileRef = E8DB00000000000000000001 /* Debug.swift */; };
 F9ED00000000000000000002 /* Resources.swift in Sources */ = {isa = PBXBuildFile; fileRef = F9ED00000000000000000001 /* Resources.swift */; };
 FAEF00000000000000000002 /* Runtime.swift in Sources */ = {isa = PBXBuildFile; fileRef = FAEF00000000000000000001 /* Runtime.swift */; };
+FC5700000000000000000002 /* Stream.swift in Sources */ = {isa = PBXBuildFile; fileRef = FC5700000000000000000001 /* Stream.swift */; };
 /* End PBXBuildFile section */
 
 /* Begin PBXContainerItemProxy section */
@@ -112,6 +113,7 @@ FAEF00000000000000000002 /* Runtime.swift in Sources */ = {isa = PBXBuildFile; f
 E8DB00000000000000000001 /* Debug.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Debug.swift; path = ../../../packages/swift/Sources/FlexBootstrap/Debug.swift; sourceTree = SOURCE_ROOT; };
 F9ED00000000000000000001 /* Resources.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Resources.swift; path = ../../../packages/swift/Sources/FlexBootstrap/Resources.swift; sourceTree = SOURCE_ROOT; };
 FAEF00000000000000000001 /* Runtime.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Runtime.swift; path = ../../../packages/swift/Sources/FlexBootstrap/Runtime.swift; sourceTree = SOURCE_ROOT; };
+FC5700000000000000000001 /* Stream.swift */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.swift; name = Stream.swift; path = ../../../packages/swift/Sources/FlexBootstrap/Stream.swift; sourceTree = SOURCE_ROOT; };
 /* End PBXFileReference section */
 
 /* Begin PBXFrameworksBuildPhase section */
@@ -172,6 +174,7 @@ FAEF00000000000000000001 /* Runtime.swift */ = {isa = PBXFileReference; lastKnow
                 E8DB00000000000000000001 /* Debug.swift */,
                 F9ED00000000000000000001 /* Resources.swift */,
                 FAEF00000000000000000001 /* Runtime.swift */,
+                FC5700000000000000000001 /* Stream.swift */,
 				2A605A4CEE7214A2B543CBA5 /* AppleBootstrap.swift */,
 			);
 			sourceTree = "<group>";
@@ -467,6 +470,7 @@ FAEF00000000000000000001 /* Runtime.swift */ = {isa = PBXFileReference; lastKnow
                 E8DB00000000000000000002 /* Debug.swift in Sources */,
                 F9ED00000000000000000002 /* Resources.swift in Sources */,
                 FAEF00000000000000000002 /* Runtime.swift in Sources */,
+                FC5700000000000000000002 /* Stream.swift in Sources */,
 				35362BC65F201554852AC382 /* AppleBootstrap.swift in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;

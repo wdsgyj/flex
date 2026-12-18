@@ -268,8 +268,8 @@ pub unsafe extern "C" fn flex_writer_commit(token: u64, length: u64, result: *mu
             return Err(Error::InvalidData);
         }
         writer.storage.bytes.truncate(length);
-        // Foreign writers are a validation boundary. Never trust a foreign flag
-        // to skip validation of offsets, ordering, UTF-8 or resource limits.
+        // Our language builders already enforce structure and resource budgets.
+        // The process-wide validation policy applies equally to published and received data.
         writer.storage._capacity.phase(Phase::Active);
         let view = View::storage(Box::new(writer.storage), writer.limits)?;
         view.expect(writer.kind)?;

@@ -11,7 +11,7 @@ struct ResourceLimits: Sendable {
   let values: [UInt64]
 
   init() {
-    var values = [UInt64](repeating: 0, count: 13)
+    var values = [UInt64](repeating: 0, count: 14)
     precondition(flex_resource_limits(&values) == 0, "Core resource policy unavailable")
     self.values = values
   }
@@ -33,6 +33,8 @@ struct ResourceLimits: Sendable {
   var timeout: UInt64 { values[7] }
 
   var errorMessage: Int { Int(values[11]) }
+
+  var streamSends: Int { Int(values[13]) }
 
   var errorStack: Int { Int(values[12]) }
 }

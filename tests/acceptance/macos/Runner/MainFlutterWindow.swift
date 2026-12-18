@@ -112,12 +112,12 @@ class MainFlutterWindow: NSWindow {
         try RemoteAcceptance.start(settings, host: host.handle)
         let flex = try Flex()
         nativeRpc = flex
-        _ = try await flex.register("bench.local") { call in
+        _ = try await flex.registerCall("bench.local") { call in
           guard try call.args.getInt64("n") == 42 else { throw FlexRpcFailure(36) }
           return call.args
         }
         let reverse = BenchmarkReverse()
-        _ = try await flex.registerAsync("bench.reverse") { call in
+        _ = try await flex.registerCall("bench.reverse") { call in
           try await reverse.invoke(call, flex: flex)
         }
         // Both endpoints validate and read the same field; binary channels also

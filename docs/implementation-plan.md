@@ -12,6 +12,8 @@
 
 本文记录完整设计 的实施依赖、交付物和验收条件。阶段以验收证据推进；不按代码行数或任务数量计算完成百分比。没有完成平台集成的能力不能因 Rust 测试通过而标为交付。
 
+新增单向流式 RPC（2026-12-17，已完成）：三语言 `registerStream / openStream / close`、异步 output、广播且无 replay；Rust 单条交付握手，复用本地/Inline/Shared、期限、错误和 Debug 配额。Rust 全量、Dart JIT/AOT、Swift、Android arm64 真机、iOS arm64 模拟器、macOS Release App 及 Android/macOS 的 DM↔Flutter 独立 VM 验收通过；覆盖惰性启动、并发发送、配额、取消、期限、异常、进程退出和消息存续。详细契约及测试入口见 [RPC API](rpc-api.md#单向流式-rpc) 与 [wire](rpc-wire.md#流会话)。
+
 ## 1. 状态规则与 当前边界
 
 | 标记 | 含义 |
@@ -26,7 +28,7 @@
 实施必须保持的约束：
 
 - Rust Core 每进程一份动态库实例；Kotlin/JVM、Swift、Dart 共享 Core 代码和所在进程的实例。
-- 业务入口使用 `register / lookup / FlexConnection`，不要求 `connect` 或填写内部上下文 ID。
+- 业务入口使用 `registerCall / registerStream / lookup / FlexConnection`，不要求 `connect` 或填写内部上下文 ID。
 - RPC 参数与结果为 `FlexMap`，不提供公共 Dynamic Value；Map 仅 String key，重复 key 报错。
 - 三语言主要数据 API、类型和错误语义一致，异步语法遵循各语言习惯。
 - 不公开 Document、数据内存释放/归还池操作，不承诺零拷贝或回收时机。
@@ -34,7 +36,7 @@
 - 已知不可用立即失败；无自动业务重试、自动选主、旧 Connection 透明重绑定。
 - 普通发现不提供方法清单，Debug 不默认泄露载荷、凭证或方法清单。
 
-当前设计不包含流式 RPC、iOS 跨进程、跨第三进程直接转交收到的共享区域、分布式对象系统或自定义 schema/数值 key 格式。
+当前设计不包含输入流/双向流式 RPC、iOS 跨进程、跨第三进程直接转交收到的共享区域、分布式对象系统或自定义 schema/数值 key 格式。
 
 ## 2. 阶段总览
 
@@ -205,6 +207,8 @@ P0～P9 验收已覆盖 Rust fmt/Clippy/test、独立 wire 互通、三语言契
 
 性能基准覆盖 23 种载荷、局部读取/完整物化、构建/codec、Channel/FFI/Socket；默认 Shared 阈值为 64 KiB。未干预连续压力曾触发资源配额，受控短批延迟不等同于持续吞吐验收，资源默认值及公开内存语义保持不变。
 
-Runtime 资源配置已统一为初始化 `resources`（81 项，逐项注释见 `config/runtime.example.jsonc`）；三语言消费同一 Core 配置，只接受统一输入并支持提高默认上限。保留低配额/恢复、初始化回滚、线程与队列、深层/大对象/长方法及跨 isolate 验收。
+Runtime 资源配置已统一为初始化 `resources`（逐项注释见 `config/runtime.example.jsonc`）；三语言消费同一 Core 配置，只接受统一输入并支持提高默认上限。保留低配额/恢复、初始化回滚、线程与队列、深层/大对象/长方法及跨 isolate 验收。
 
 三语言 `buildMap/buildList(initialCapacity = 256)` 已支持单次初始容量预留；统一容量入口直接首次分配。配套边界/配额与扩容正确性测试，性能基准新增 92 行容量对照。
+
+Android JNI 已改为线程生命周期复用 attachment；同步 native handler 保留调用线程直接执行。Android 真机 DM/Flutter 双 VM 与同步 Kotlin handler、ART 异常/重入/线程退出测试通过；macOS 双 VM及三平台常规 App 回归通过。事件循环适配由宿主 executor 决定，不强制引入线程切换；见 [RPC API](rpc-api.md)。

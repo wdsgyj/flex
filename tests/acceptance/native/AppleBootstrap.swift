@@ -13,17 +13,12 @@ enum AcceptanceBootstrap {
 
     init() {
       ready = Task {
-        try DataContract.run { name in
-          let base = Bundle.main.resourceURL!.appendingPathComponent("data")
-          return try Data(contentsOf: base.appendingPathComponent(name))
-        }
-        try DataContract.lifetime()
-        print("FLEX_SWIFT_DATA_PASS")
         let binding = try BootstrapBinding()
         let credential = (0..<32).map { _ in Int(UInt8.random(in: 0...255)) }
         var config: [String: Any] = [
           "realm": "app.flex.default", "role": "host", "backend": "local", "credential": credential,
           "debug": ["enabled": true, "remote": true],
+          "resources": ["data": ["validate_data": true]],
         ]
         #if os(macOS)
           let directory = NSHomeDirectory() + "/tmp/fr"
@@ -36,6 +31,12 @@ enum AcceptanceBootstrap {
         let json = String(
           decoding: try JSONSerialization.data(withJSONObject: config), as: UTF8.self)
         let host = try await binding.command(1, json: json)
+        try DataContract.run { name in
+          let base = Bundle.main.resourceURL!.appendingPathComponent("data")
+          return try Data(contentsOf: base.appendingPathComponent(name))
+        }
+        try DataContract.lifetime()
+        print("FLEX_SWIFT_DATA_PASS")
         #if os(macOS)
           try RemoteAcceptance.start(config, host: host.handle)
         #else

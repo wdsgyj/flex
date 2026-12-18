@@ -287,11 +287,28 @@ fn main() {
     let server = shared().execute(2, 0, br#""cache.server""#).unwrap().handle;
     let caller = shared().execute(2, 0, br#""cache.caller""#).unwrap().handle;
     SERVER.store(server, Relaxed);
-    assert_eq!(unsafe { flex_rpc_attach(server, notify as *const () as usize, server, 0) }, 0);
-    assert_eq!(unsafe { flex_rpc_attach(caller, notify as *const () as usize, caller, 0) }, 0);
+    assert_eq!(
+        unsafe { flex_rpc_attach(server, notify as *const () as usize, server, 0) },
+        0
+    );
+    assert_eq!(
+        unsafe { flex_rpc_attach(caller, notify as *const () as usize, caller, 0) },
+        0
+    );
     let registration = op(1, server, 0, 0, "");
-    shared().execute(10, server, json!({"name":"cache.echo","registration":registration}).to_string().as_bytes()).unwrap();
-    let connection = shared().execute(11, caller, br#""cache.echo""#).unwrap().handle;
+    shared()
+        .execute(
+            10,
+            server,
+            json!({"name":"cache.echo","registration":registration})
+                .to_string()
+                .as_bytes(),
+        )
+        .unwrap();
+    let connection = shared()
+        .execute(11, caller, br#""cache.echo""#)
+        .unwrap()
+        .handle;
     let fixture = data::build_map(Default::default(), |m| m.put_int64("n", 42)).unwrap();
     let churn = data::build_map(Default::default(), |m| m.put_int64("n", 99)).unwrap();
     let held = writer(fixture.wire_bytes(), 256, caller, 0);
@@ -308,15 +325,37 @@ fn main() {
     });
     let mut info = FlexDataInfo::default();
     assert_eq!(unsafe { flex_data_info(held, &mut info) }, 0);
-    assert_eq!(unsafe { std::slice::from_raw_parts(info.bytes, info.byte_length as usize) }, fixture.wire_bytes());
+    assert_eq!(
+        unsafe { std::slice::from_raw_parts(info.bytes, info.byte_length as usize) },
+        fixture.wire_bytes()
+    );
     assert_eq!(flex_data_release(held), 0);
     // Aborted and failed-growth leases must remain safe with reused buffers.
     for _ in 0..100 {
         let mut lease = FlexWriteBuffer::default();
-        assert_eq!(unsafe { flex_writer_begin(1, shared().instance().as_ptr(), 6, null(), 256, &mut lease) }, 0);
-        assert!(unsafe { std::slice::from_raw_parts(lease.bytes, lease.capacity as usize) }.iter().all(|b| *b == 0));
+        assert_eq!(
+            unsafe {
+                flex_writer_begin(1, shared().instance().as_ptr(), 6, null(), 256, &mut lease)
+            },
+            0
+        );
+        assert!(
+            unsafe { std::slice::from_raw_parts(lease.bytes, lease.capacity as usize) }
+                .iter()
+                .all(|b| *b == 0)
+        );
         unsafe { lease.bytes.write_bytes(0xff, 256) };
-        assert_eq!(unsafe { flex_writer_reserve(lease.token, u64::MAX, lease.metadata, &mut FlexWriteBuffer::default()) }, 13);
+        assert_eq!(
+            unsafe {
+                flex_writer_reserve(
+                    lease.token,
+                    u64::MAX,
+                    lease.metadata,
+                    &mut FlexWriteBuffer::default(),
+                )
+            },
+            13
+        );
         assert_eq!(flex_writer_abort(lease.token), 0);
     }
     let mut rows = Vec::new();
@@ -324,22 +363,35 @@ fn main() {
         let map = data::build_map(Default::default(), |m| {
             m.put_int64("n", 42)?;
             m.put_bytes("payload", &vec![37; capacity / 2])
-        }).unwrap();
+        })
+        .unwrap();
         let wire = map.wire_bytes();
         for threads in [1, 4] {
             for case in ["allocate-zero", "writer-commit", "writer-rpc"] {
-                rows.push(measure(case, capacity, wire, threads, caller,
-                    if case == "writer-rpc" { connection } else { 0 }));
+                rows.push(measure(
+                    case,
+                    capacity,
+                    wire,
+                    threads,
+                    caller,
+                    if case == "writer-rpc" { connection } else { 0 },
+                ));
             }
         }
     }
-    assert_eq!(shared().execute(8, 0, b"").unwrap().data["data"]["handle_count"], 0);
+    assert_eq!(
+        shared().execute(8, 0, b"").unwrap().data["data"]["handle_count"],
+        0
+    );
     op(3, caller, connection, 0, "");
     shared().execute(3, server, b"").unwrap();
     shared().execute(3, caller, b"").unwrap();
     shared().execute(17, 0, b"").unwrap();
-    println!("{}", json!({"mode":mode,"results":rows,"shared_cache_bound_bytes":SHARED_SLOTS * (256 + 512 + 1024 + 2048 + 4096),
+    println!(
+        "{}",
+        json!({"mode":mode,"results":rows,"shared_cache_bound_bytes":SHARED_SLOTS * (256 + 512 + 1024 + 2048 + 4096),
         "per_thread_cache_bound_bytes":LOCAL_SLOTS * (256 + 512 + 1024 + 2048 + 4096),
         "scope":"Native production writer/RPC ABI with test-only byte allocator; source values already encoded; no Dart/JNI encoding or GC cost. Matching exact byte sizes only. Each sample averages 32 operations; quantiles are batch quantiles.",
-        "local_blocks_per_class":LOCAL_SLOTS,"shared_blocks_per_class":SHARED_SLOTS}));
+        "local_blocks_per_class":LOCAL_SLOTS,"shared_blocks_per_class":SHARED_SLOTS})
+    );
 }

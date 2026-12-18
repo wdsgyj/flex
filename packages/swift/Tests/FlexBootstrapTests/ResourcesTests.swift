@@ -67,14 +67,14 @@ final class ResourcesTests: XCTestCase, @unchecked Sendable {
     let server = try Flex()
     let client = try Flex()
     let method = String(repeating: "m", count: 512)
-    _ = try await server.register("resource.echo") { call in
+    _ = try await server.registerCall("resource.echo") { call in
       XCTAssertEqual(call.method, method)
       return call.args
     }
     let connection = try await client.lookup("resource.echo")
     let response = try await connection.call(method, before)
     XCTAssertEqual(try response.getString("key").toString(), "stable")
-    _ = try await server.register("resource.error") { _ in
+    _ = try await server.registerCall("resource.error") { _ in
       throw FlexRpcFailure(9001, message: "😀😀😀", remoteStackTrace: "中文😀abc")
     }
     let errors = try await client.lookup("resource.error")

@@ -24,6 +24,14 @@ pub(super) const ENDPOINT_GONE: u8 = 8;
 const GOODBYE: u8 = 9;
 const DEBUG_REQUEST: u8 = 15;
 const DEBUG_RESPONSE: u8 = 16;
+pub(super) const STREAM_OPEN: u8 = 17;
+pub(super) const STREAM_READY: u8 = 18;
+pub(super) const STREAM_START: u8 = 19;
+pub(super) const STREAM_DATA: u8 = 20;
+pub(super) const STREAM_ACCEPTED: u8 = 21;
+pub(super) const STREAM_END: u8 = 22;
+const SHARED_STREAM_OPEN: u8 = 23;
+const SHARED_STREAM_DATA: u8 = 24;
 
 fn max_body() -> usize {
     crate::resources::current().transport.body_bytes
@@ -335,10 +343,21 @@ fn read_frame(stream: &mut UnixStream, idle: bool) -> io::Result<Frame> {
     // Dedicated, tightly bounded control/debug envelope allowance. In particular
     // Ack/Drop/Cancel/Error must be readable when the data budget is exhausted.
     let data = match header[6] {
-        REQUEST | RESPONSE => true,
+        REQUEST | RESPONSE | STREAM_OPEN | STREAM_DATA => true,
         ERROR if meta == 0 && body > 0 => true,
         HELLO | ACK | RENDEZVOUS if body == 32 => false,
-        ERROR | CANCEL | GOODBYE | shared::ACK_REGION if meta == 0 && body == 0 => false,
+        ERROR
+        | CANCEL
+        | GOODBYE
+        | STREAM_READY
+        | STREAM_START
+        | STREAM_ACCEPTED
+        | STREAM_END
+        | shared::ACK_REGION
+            if meta == 0 && body == 0 =>
+        {
+            false
+        }
         ENDPOINT_GONE if body == 0 => false,
         shared::OFFER if meta == 0 && body == 40 => false,
         shared::DROP_EXPORT
@@ -353,7 +372,14 @@ fn read_frame(stream: &mut UnixStream, idle: bool) -> io::Result<Frame> {
         {
             false
         }
-        shared::SHARED_REQUEST | shared::SHARED_RESPONSE if body == 40 => false,
+        shared::SHARED_REQUEST
+        | shared::SHARED_RESPONSE
+        | SHARED_STREAM_OPEN
+        | SHARED_STREAM_DATA
+            if body == 40 =>
+        {
+            false
+        }
         DEBUG_REQUEST
             if meta == 0 && body <= crate::resources::current().diagnostics.request_bytes =>
         {
@@ -520,7 +546,7 @@ impl Link {
             && let Some(i) = q
                 .data
                 .iter()
-                .position(|(f, _)| f.kind == REQUEST && f.id == frame.id)
+                .position(|(f, _)| matches!(f.kind, REQUEST | STREAM_OPEN) && f.id == frame.id)
         {
             let (f, _) = q.data.remove(i).unwrap();
             q.bytes -= f.size();
@@ -530,7 +556,16 @@ impl Link {
         let control = (frame.kind != ERROR || frame.body.is_empty())
             && matches!(
                 frame.kind,
-                ERROR | CANCEL | ENDPOINT_GONE | GOODBYE | shared::ACK_REGION | shared::DROP_EXPORT
+                ERROR
+                    | CANCEL
+                    | ENDPOINT_GONE
+                    | GOODBYE
+                    | STREAM_READY
+                    | STREAM_START
+                    | STREAM_ACCEPTED
+                    | STREAM_END
+                    | shared::ACK_REGION
+                    | shared::DROP_EXPORT
             );
         if (debugging
             && (q.debug.len() >= crate::resources::current().diagnostics.queue_frames
@@ -1034,7 +1069,13 @@ fn install(
                 }
                 continue;
             }
-            if matches!(f.kind, shared::SHARED_REQUEST | shared::SHARED_RESPONSE) {
+            if matches!(
+                f.kind,
+                shared::SHARED_REQUEST
+                    | shared::SHARED_RESPONSE
+                    | SHARED_STREAM_OPEN
+                    | SHARED_STREAM_DATA
+            ) {
                 if !link.shared.enabled {
                     break;
                 }
@@ -1043,13 +1084,14 @@ fn install(
                     Err(_) => break,
                 }
                 f.body.clear();
-                f.kind = if f.kind == shared::SHARED_REQUEST {
-                    REQUEST
-                } else {
-                    RESPONSE
+                f.kind = match f.kind {
+                    shared::SHARED_REQUEST => REQUEST,
+                    shared::SHARED_RESPONSE => RESPONSE,
+                    SHARED_STREAM_OPEN => STREAM_OPEN,
+                    _ => STREAM_DATA,
                 };
             }
-            if !matches!(f.kind, REQUEST..=GOODBYE) {
+            if !matches!(f.kind, REQUEST..=GOODBYE | STREAM_OPEN..=STREAM_END) {
                 break;
             }
             if f.kind == GOODBYE {
@@ -1058,7 +1100,7 @@ fn install(
                 }
                 break;
             }
-            if f.kind == REQUEST {
+            if matches!(f.kind, REQUEST | STREAM_OPEN) {
                 if f.id <= high {
                     break;
                 }
@@ -1114,21 +1156,23 @@ fn write_loop(mut writer: UnixStream, link: Arc<Link>) {
             f
         };
         drop(q);
-        if f.kind == REQUEST && f.aux != 0 {
+        if matches!(f.kind, REQUEST | STREAM_OPEN) && f.aux != 0 {
             let elapsed = at.elapsed().as_millis().min(u64::MAX as u128) as u64;
             if elapsed >= f.aux {
                 continue;
             }
             f.aux -= elapsed;
         }
-        if matches!(f.kind, REQUEST | RESPONSE)
+        if matches!(f.kind, REQUEST | RESPONSE | STREAM_OPEN | STREAM_DATA)
             && link.shared.enabled
             && f.body.len() >= link.shared.threshold
         {
             let (offer, descriptor) = match link.shared.export(&f.body) {
                 Ok(pair) => pair,
                 Err(code) => {
-                    if f.kind == RESPONSE {
+                    if f.kind == STREAM_DATA {
+                        super::reject_incoming_stream(link.id, f.id, code);
+                    } else if f.kind == RESPONSE {
                         if write_frame(&mut writer, &Frame::control(ERROR, f.id, code as u64))
                             .is_err()
                         {
@@ -1149,10 +1193,11 @@ fn write_loop(mut writer: UnixStream, link: Arc<Link>) {
             // Publishing the descriptor commits the export even if a partial write
             // subsequently fails. Only DropExport or retirement can end its hold.
             link.shared.commit(export);
-            f.kind = if f.kind == REQUEST {
-                shared::SHARED_REQUEST
-            } else {
-                shared::SHARED_RESPONSE
+            f.kind = match f.kind {
+                REQUEST => shared::SHARED_REQUEST,
+                RESPONSE => shared::SHARED_RESPONSE,
+                STREAM_OPEN => SHARED_STREAM_OPEN,
+                _ => SHARED_STREAM_DATA,
             };
             f.body = descriptor.body;
             f.capacity = None;

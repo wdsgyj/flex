@@ -3,14 +3,16 @@ import base64
 import binascii
 import json
 import io
-from contextlib import redirect_stdout
+from contextlib import nullcontext, redirect_stdout
 import pathlib
 import sys
+import tempfile
+from types import SimpleNamespace
 import unittest
 from unittest.mock import patch
 
 sys.path.insert(0,str(pathlib.Path(__file__).resolve().parents[2]/'scripts'))
-from benchmark_mobile import capture, default_android_device, android_summary
+from benchmark_mobile import capture, default_android_device, android_summary, android_awake, android_runs
 from benchmark_rpc import validate_capacity_results
 
 def report_fixture():
@@ -24,6 +26,49 @@ def report_fixture():
 
 
 class MobileCaptureTests(unittest.TestCase):
+    def test_all_android_modes_retain_and_verify_matching_artifacts(self):
+        for isolates,validation in [(False,False),(True,False),(False,True)]:
+            with self.subTest(isolates=isolates,validation=validation),tempfile.TemporaryDirectory() as directory:
+                base=pathlib.Path(directory);app=base/'app';out=base/'out';tmp=base/'capture';tmp.mkdir()
+                apk=app/'app-release.apk';apk.parent.mkdir();apk.write_bytes(b'apk')
+                mapping=app/'build/app/outputs/mapping/release/mapping.txt'
+                mapping.parent.mkdir(parents=True);mapping.write_text('mapping')
+                native=out/'symbols/android/arm64-v8a/libflex_runtime.so'
+                native.parent.mkdir(parents=True);native.write_bytes(b'native-symbols')
+                dart=tmp/'symbols/dart/app.android-arm64.symbols'
+                dart.parent.mkdir(parents=True);dart.write_bytes(b'dart-symbols')
+                props={'ro.product.cpu.abi':'arm64-v8a','ro.kernel.qemu':'0'}
+                args=SimpleNamespace(device='phone',runs=1,unassisted=False,isolates=isolates,validation=validation)
+                def output(command,**kwargs):return props.get(command[-1],'device')
+                def result(*args,**kwargs):
+                    kwargs['launch']()
+                    return {'validate_data':'true'==run.call_args.args[0][-1]}
+                with patch('benchmark_mobile.APP',app),patch('benchmark_mobile.OUT',out),\
+                     patch('benchmark_mobile.android_build',return_value=apk),\
+                     patch('benchmark_mobile.android_awake',return_value=nullcontext()),\
+                     patch('benchmark_mobile.subprocess.check_output',side_effect=output),\
+                     patch('benchmark_mobile.subprocess.run'),patch('benchmark_mobile.run') as run,\
+                     patch('benchmark_mobile.capture',side_effect=result):
+                    android_runs(tmp,args)
+                self.assertEqual((tmp/'app-release.apk').read_bytes(),b'apk')
+                self.assertEqual((tmp/'symbols/mapping.txt').read_text(),'mapping')
+                self.assertEqual((tmp/'symbols/native/arm64-v8a/libflex_runtime.so').read_bytes(),b'native-symbols')
+                self.assertEqual(dart.read_bytes(),b'dart-symbols')
+                self.assertIn('scripts/check_artifacts.py',run.call_args.args[0])
+
+    def test_awake_setting_restored_after_failure(self):
+        with patch('benchmark_mobile.subprocess.check_output', return_value='2\n'), patch('benchmark_mobile.run') as run:
+            with self.assertRaisesRegex(RuntimeError, 'measurement'):
+                with android_awake(['adb']):
+                    raise RuntimeError('measurement')
+        self.assertEqual(run.call_args_list[-1].args[0], ['adb', 'shell', 'settings', 'put', 'global', 'stay_on_while_plugged_in', '2'])
+
+    def test_absent_awake_setting_restored_by_deletion(self):
+        with patch('benchmark_mobile.subprocess.check_output', return_value='null\n'), patch('benchmark_mobile.run') as run:
+            with android_awake(['adb']):
+                pass
+        self.assertEqual(run.call_args_list[-1].args[0], ['adb', 'shell', 'settings', 'delete', 'global', 'stay_on_while_plugged_in'])
+
     def test_summary_pairs_routes_and_reports_median_quantiles(self):
         runs=[]
         for scale in [1,100,2]:

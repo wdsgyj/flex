@@ -104,7 +104,7 @@ Future<void> main(List<String> args) async {
   final server = Flex(libraryPath: path),
       client = Flex(libraryPath: path),
       method = 'm' * 512;
-  await server.register('resource.echo', (call) {
+  await server.registerCall('resource.echo', (call) {
     ensure(call.method == method);
     return call.args;
   });
@@ -113,7 +113,7 @@ Future<void> main(List<String> args) async {
     (await connection.call(method, before)).getString('key').toString() ==
         'stable',
   );
-  await server.register(
+  await server.registerCall(
     'resource.error',
     (_) => throw const FlexRpcFailure(
       9001,

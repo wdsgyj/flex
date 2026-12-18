@@ -6,6 +6,9 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+mod stream;
+use stream::*;
+
 pub const PENDING: u32 = 30;
 pub const CANCELED: u32 = 31;
 pub const DEADLINE: u32 = 32;
@@ -15,6 +18,8 @@ pub const UNKNOWN_METHOD: u32 = 35;
 pub const FAILURE: u32 = 36;
 pub const UNAVAILABLE: u32 = 37;
 pub const OUTCOME_UNKNOWN: u32 = 38;
+pub const MODE_MISMATCH: u32 = 39;
+pub const STREAM_CLOSED: u32 = 40;
 #[cfg(all(unix, not(target_os = "ios")))]
 mod remote;
 #[cfg(all(unix, not(target_os = "ios")))]
@@ -88,6 +93,7 @@ struct Context {
 }
 
 struct Registration {
+    streaming: bool,
     context: u64,
     endpoint: Option<String>,
 }
@@ -116,6 +122,8 @@ pub struct Limits {
     pub context_registrations: usize,
     /// 每个远程会话入站与出站请求合计，默认 1024。
     pub session_requests: usize,
+    /// 每个语言侧流允许同时等待的 send 数，含正在交付的一条；默认 64。Rust 不排队消息。
+    pub stream_sends: usize,
 }
 
 impl Default for Limits {
@@ -128,6 +136,7 @@ impl Default for Limits {
             context_connections: 1024,
             context_registrations: 256,
             session_requests: 1024,
+            stream_sends: 64,
         }
     }
 }
@@ -141,6 +150,7 @@ impl Limits {
             && self.context_connections > 0
             && self.context_registrations > 0
             && self.session_requests > 0
+            && self.stream_sends > 0
     }
 }
 
@@ -149,12 +159,13 @@ pub(crate) fn configure_limits(limits: Limits) {
 }
 
 fn request_full(s: &State, caller: u64, target: u64) -> bool {
-    s.requests.len() >= s.limits.requests
+    s.requests.len() + s.stops.len() >= s.limits.requests
         || [caller, target].into_iter().filter(|c| *c != 0).any(|c| {
             s.requests
                 .values()
                 .filter(|r| r.caller == c || r.target == c)
                 .count()
+                + s.stops.values().filter(|target| **target == c).count()
                 >= s.limits.context_requests
         })
 }
@@ -173,7 +184,16 @@ fn connection_full(s: &State, context: u64) -> bool {
             >= s.limits.context_connections
 }
 
+#[derive(Default)]
+struct StreamState {
+    configured: bool,
+    pending: Option<View>,
+    awaiting: bool,
+    count: u64,
+}
+
 struct Request {
+    stream: Option<StreamState>,
     created_us: u64,
     caller: u64,
     target: u64,
@@ -198,6 +218,8 @@ struct State {
     retired: BTreeMap<u64, u64>,
     connections: BTreeMap<u64, Connection>,
     requests: BTreeMap<u64, Request>,
+    // Terminal producer notifications keep admission bounded after caller take.
+    stops: BTreeMap<u64, u64>,
     #[cfg_attr(target_os = "ios", allow(dead_code))]
     incoming: BTreeMap<(u64, u64), u64>,
 }
@@ -213,11 +235,18 @@ fn lock() -> std::sync::MutexGuard<'static, State> {
 
 fn core() -> &'static Core {
     static CORE: OnceLock<Core> = OnceLock::new();
-    CORE.get_or_init(|| {
+    CORE.get_or_init(|| Core {
+        state: Mutex::new(State::default()),
+        changed: Condvar::new(),
+    })
+}
+
+fn deadline_worker() {
+    static WORKER: OnceLock<()> = OnceLock::new();
+    WORKER.get_or_init(|| {
         std::thread::Builder::new()
             .name("flex-rpc-deadlines".into())
             .spawn(|| {
-                // get_or_init finishes before this worker takes the state.
                 loop {
                     let mut s = lock();
                     let now = Instant::now();
@@ -256,11 +285,7 @@ fn core() -> &'static Core {
                 }
             })
             .expect("RPC deadline worker");
-        Core {
-            state: Mutex::new(State::default()),
-            changed: Condvar::new(),
-        }
-    })
+    });
 }
 
 fn id(s: &mut State) -> R<u64> {
@@ -293,7 +318,10 @@ fn retire_ready(s: &mut State, signals: &mut Vec<Signal>) {
         .iter()
         .filter(|(reg, _)| {
             !s.requests.values().any(|r| {
-                r.registration == **reg && r.started && r.args.is_some() && r.result.is_none()
+                r.registration == **reg
+                    && (r.started || r.stream.is_some())
+                    && r.args.is_some()
+                    && r.result.is_none()
             })
         })
         .map(|(reg, ctx)| (*reg, *ctx))
@@ -361,9 +389,21 @@ fn finish_detailed(
             crate::debug::id("request", request),
             result.as_ref().err().copied().unwrap_or(0),
         );
+        if let Some(r) = s.requests.get_mut(&request)
+            && let Some(stream) = &mut r.stream
+        {
+            stream.pending = None;
+            stream.awaiting = false;
+            let target = r.target;
+            if r.started && r.args.is_none() && s.contexts.contains_key(&target) {
+                s.stops.insert(request, target);
+                queue(s, target, Event { kind: 7, request }, signals);
+            }
+        }
         // Terminal requests no longer need an undelivered invocation event.
         for c in s.contexts.values_mut() {
-            c.events.retain(|e| e.kind != 1 || e.request != request);
+            c.events
+                .retain(|e| !matches!(e.kind, 1 | 4 | 5 | 8) || e.request != request);
         }
     }
     #[cfg(all(unix, not(target_os = "ios")))]
@@ -372,6 +412,7 @@ fn finish_detailed(
             Some(RemoteRequest::Incoming { peer, wire }) => {
                 let (peer, wire) = (*peer, *wire);
                 let frame = match result {
+                    Ok(_) if r.stream.is_some() => Frame::control(remote::STREAM_END, wire, 0),
                     Ok(view) => match crate::data::inline(&view) {
                         Ok(body) => Frame::payload(remote::RESPONSE, wire, 0, Vec::new(), body)
                             .unwrap_or_else(|e| Frame::control(remote::ERROR, wire, e as u64)),
@@ -394,7 +435,8 @@ fn finish_detailed(
                 s.requests.remove(&request);
                 s.incoming.remove(&(peer, wire));
                 for ctx in s.contexts.values_mut() {
-                    ctx.events.retain(|e| e.request != request || e.kind == 3);
+                    ctx.events
+                        .retain(|e| e.request != request || matches!(e.kind, 3 | 7));
                 }
                 let fallback =
                     (frame.kind == remote::ERROR && !frame.body.is_empty()).then_some(frame.aux);
@@ -408,9 +450,10 @@ fn finish_detailed(
                 return;
             }
             Some(RemoteRequest::Outgoing { peer, wire, .. })
-                if r.started
+                if (r.started || r.stream.is_some())
                     && *wire != 0
-                    && matches!(&result, Err(CANCELED | DEADLINE | CLOSED))
+                    && (matches!(&result, Err(CANCELED | DEADLINE | CLOSED))
+                        || (r.stream.is_some() && result.is_err()))
                     && remote::send(*peer, Frame::control(remote::CANCEL, *wire, 0)).is_err() =>
             {
                 defer_terminate(*peer);
@@ -428,7 +471,7 @@ fn finish_detailed(
         r.args = None;
         r.deadline = None;
         let caller = r.caller;
-        if r.started {
+        if r.started || r.stream.is_some() {
             queue(s, caller, Event { kind: 2, request }, signals);
         }
     }
@@ -504,6 +547,7 @@ pub(crate) fn close(context: u64) {
         });
     }
     s.retired.retain(|_, ctx| *ctx != context);
+    s.stops.retain(|_, target| *target != context);
     let regs: Vec<_> = s
         .registrations
         .iter()
@@ -563,11 +607,11 @@ pub(crate) fn snapshot() -> Value {
     #[cfg(not(all(unix, not(target_os = "ios"))))]
     let network = json!({"links":0});
     let s = lock();
-    json!({"network":network,"contexts":s.contexts.len(),"registrations":s.registrations.len(),"connections":s.connections.len(),"requests":s.requests.len(),"retired_handlers":s.retired.len(),
+    json!({"network":network,"contexts":s.contexts.len(),"registrations":s.registrations.len(),"connections":s.connections.len(),"requests":s.requests.len(),"retired_handlers":s.retired.len(),"stream_stop_notifications":s.stops.len(),
         "context_owners":s.contexts.iter().take(crate::resources::current().diagnostics.snapshot_rows).map(|(id,c)|json!({"context":id,"queued":c.events.len()})).collect::<Vec<_>>(),
         "registration_owners":s.registrations.iter().take(crate::resources::current().diagnostics.snapshot_rows).map(|(id,r)|json!({"registration":id,"context":r.context,"published":r.endpoint.is_some()})).collect::<Vec<_>>(),
         "connection_owners":s.connections.iter().take(crate::resources::current().diagnostics.snapshot_rows).map(|(id,c)|json!({"connection":id,"context":c.context,"registration":c.registration})).collect::<Vec<_>>(),
-        "request_owners":s.requests.iter().take(crate::resources::current().diagnostics.snapshot_rows).map(|(id,r)|json!({"id":id,"caller":r.caller,"target":r.target,"terminal":r.result.is_some()})).collect::<Vec<_>>()})
+        "request_owners":s.requests.iter().take(crate::resources::current().diagnostics.snapshot_rows).map(|(id,r)|json!({"id":id,"caller":r.caller,"target":r.target,"terminal":r.result.is_some(),"stream":r.stream.is_some(),"awaiting_handoff":r.stream.as_ref().is_some_and(|v|v.awaiting),"messages":r.stream.as_ref().map(|v|v.count)})).collect::<Vec<_>>()})
 }
 
 #[repr(C)]
@@ -602,6 +646,7 @@ pub unsafe extern "C" fn flex_rpc_attach(
         if callback == 0 || dart > 1 {
             return Err(CLOSED);
         }
+        deadline_worker();
         crate::bootstrap::shared()
             .with_context(context, || {
                 let mut s = lock();
@@ -661,6 +706,9 @@ pub unsafe extern "C" fn flex_rpc(
         let mut s = lock();
         let value = match op {
             1 => {
+                if b > 1 {
+                    return Err(1);
+                }
                 // prepare registration; handler is installed before publication
                 if !s.contexts.contains_key(&a) {
                     return Err(CLOSED);
@@ -687,6 +735,7 @@ pub unsafe extern "C" fn flex_rpc(
                 s.registrations.insert(
                     token,
                     Registration {
+                        streaming: b == 1,
                         context: a,
                         endpoint: None,
                     },
@@ -707,7 +756,7 @@ pub unsafe extern "C" fn flex_rpc(
                 s.connections.remove(&a);
                 0
             }
-            4 => {
+            4 | 11 => {
                 // prepare request before foreign completion can run
                 if !s.contexts.contains_key(&a) {
                     return Err(CLOSED);
@@ -749,6 +798,13 @@ pub unsafe extern "C" fn flex_rpc(
                 {
                     return Err(13);
                 }
+                if target != 0
+                    && s.registrations
+                        .get(&registration)
+                        .is_some_and(|r| r.streaming != (op == 11))
+                {
+                    return Err(MODE_MISMATCH);
+                }
                 if request_full(&s, a, target) {
                     return Err(13);
                 }
@@ -760,6 +816,7 @@ pub unsafe extern "C" fn flex_rpc(
                 s.requests.insert(
                     token,
                     Request {
+                        stream: (op == 11).then(StreamState::default),
                         created_us: crate::debug::now(),
                         caller: a,
                         target,
@@ -775,7 +832,7 @@ pub unsafe extern "C" fn flex_rpc(
                 );
                 token
             }
-            5 => {
+            5 | 13 => {
                 // start; publishing happens only after caller installs waiter
                 let method = std::str::from_utf8(bytes).map_err(|_| 25u32)?;
                 if method.is_empty()
@@ -786,19 +843,34 @@ pub unsafe extern "C" fn flex_rpc(
                 }
                 #[cfg(all(unix, not(target_os = "ios")))]
                 let wire = id(&mut s)?;
+                if op == 13
+                    && s.requests
+                        .get(&a)
+                        .is_some_and(|r| r.deadline.is_some_and(|d| d <= Instant::now()))
+                {
+                    finish(&mut s, a, Err(DEADLINE), &mut signals);
+                }
                 let r = s.requests.get_mut(&a).ok_or(CLOSED)?;
+                if (op == 13) != r.stream.is_some() {
+                    return Err(MODE_MISMATCH);
+                }
+                if op == 13 && !r.stream.as_ref().unwrap().configured {
+                    return Err(PENDING);
+                }
                 let asynchronous = matches!(r.remote, Some(RemoteRequest::Outgoing { .. }));
                 if r.started {
                     return Err(1);
                 }
                 if r.result.is_none() {
                     r.started = true;
-                    r.method = method.into();
-                    r.deadline = if b == 0 {
-                        None
-                    } else {
-                        Some(Instant::now() + Duration::from_millis(b))
-                    };
+                    if op == 5 {
+                        r.method = method.into();
+                        r.deadline = if b == 0 {
+                            None
+                        } else {
+                            Some(Instant::now() + Duration::from_millis(b))
+                        };
+                    }
                     let target = r.target;
                     let reg = r.registration;
                     #[cfg(all(unix, not(target_os = "ios")))]
@@ -806,22 +878,34 @@ pub unsafe extern "C" fn flex_rpc(
                         if let Some(RemoteRequest::Outgoing { peer, endpoint, .. }) =
                             r.remote.clone()
                         {
+                            let wire = if op == 13 {
+                                match r.remote {
+                                    Some(RemoteRequest::Outgoing { wire, .. }) => wire,
+                                    _ => unreachable!(),
+                                }
+                            } else {
+                                wire
+                            };
                             r.remote = Some(RemoteRequest::Outgoing {
                                 peer,
                                 endpoint: endpoint.clone(),
                                 wire,
                             });
-                            let frame = crate::data::inline(r.args.as_ref().ok_or(CLOSED)?)
-                                .map_err(|e| e as u32)
-                                .and_then(|body| {
-                                    Frame::payload(
-                                        remote::REQUEST,
-                                        wire,
-                                        b,
-                                        serde_json::to_vec(&(endpoint, method)).unwrap(),
-                                        body,
-                                    )
-                                });
+                            let frame = if op == 13 {
+                                Ok(Frame::control(remote::STREAM_START, wire, 0))
+                            } else {
+                                crate::data::inline(r.args.as_ref().ok_or(CLOSED)?)
+                                    .map_err(|e| e as u32)
+                                    .and_then(|body| {
+                                        Frame::payload(
+                                            remote::REQUEST,
+                                            wire,
+                                            b,
+                                            serde_json::to_vec(&(endpoint, method)).unwrap(),
+                                            body,
+                                        )
+                                    })
+                            };
                             let result = frame.and_then(|f| {
                                 f.attribute(a, r.caller, peer);
                                 remote::send(peer, f)
@@ -842,7 +926,7 @@ pub unsafe extern "C" fn flex_rpc(
                             &mut s,
                             target,
                             Event {
-                                kind: 1,
+                                kind: if op == 13 { 4 } else { 1 },
                                 request: a,
                             },
                             &mut signals,
@@ -876,11 +960,17 @@ pub unsafe extern "C" fn flex_rpc(
                 let r = s.requests.remove(&a).unwrap();
                 for ctx in [r.caller, r.target] {
                     if let Some(c) = s.contexts.get_mut(&ctx) {
-                        c.events.retain(|e| e.request != a);
+                        c.events.retain(|e| e.request != a || e.kind == 7);
                     }
                 }
                 match r.result.unwrap() {
-                    Ok(view) => data::publish_owned(view, r.caller, a).map_err(|e| e as u32)?,
+                    Ok(view) => {
+                        if r.stream.is_some() {
+                            0
+                        } else {
+                            data::publish_owned(view, r.caller, a).map_err(|e| e as u32)?
+                        }
+                    }
                     Err(code) => {
                         // Even failure transfers an optional owned details token. No
                         // token is retained if publication fails under resource pressure.
@@ -916,6 +1006,40 @@ pub unsafe extern "C" fn flex_rpc(
                             .unwrap_or(FAILURE))
                     };
                     finish_detailed(&mut s, a, result, details, &mut signals);
+                }
+                0
+            }
+            12 => {
+                configure_stream(&mut s, a, b, bytes, &mut signals)?;
+                0
+            }
+            14 => {
+                stream_send(&mut s, a, c, &mut signals)?;
+                0
+            }
+            15 => {
+                stream_accept(&mut s, a, &mut signals)?;
+                0
+            }
+            16 => {
+                let r = s.requests.get(&a).ok_or(STREAM_CLOSED)?;
+                if r.result.is_some() {
+                    return Err(STREAM_CLOSED);
+                }
+                if r.stream.as_ref().ok_or(MODE_MISMATCH)?.awaiting {
+                    return Err(PENDING);
+                }
+                0
+            }
+            17 => {
+                if let Some(r) = s.requests.get(&a) {
+                    if r.stream.is_none() {
+                        return Err(MODE_MISMATCH);
+                    }
+                    let empty = crate::data::build_map(Default::default(), |_| Ok(()))
+                        .map_err(|e| e as u32)?
+                        .0;
+                    finish(&mut s, a, Ok(empty), &mut signals);
                 }
                 0
             }
@@ -992,6 +1116,16 @@ unsafe fn event_inner(
                 ctx.notified = false;
                 break FlexRpcEvent::default();
             };
+            if matches!(e.kind, 6 | 7) {
+                if e.kind == 7 {
+                    s.stops.remove(&e.request);
+                }
+                break FlexRpcEvent {
+                    request: e.request,
+                    kind: e.kind,
+                    ..Default::default()
+                };
+            }
             if e.kind == 3 {
                 break FlexRpcEvent {
                     kind: 3,
@@ -1002,7 +1136,7 @@ unsafe fn event_inner(
             let Some(r) = s.requests.get(&e.request) else {
                 continue;
             };
-            if e.kind == 1 && r.result.is_some() {
+            if matches!(e.kind, 1 | 4 | 5 | 8) && r.result.is_some() {
                 continue;
             }
             let mut event = FlexRpcEvent {
@@ -1010,7 +1144,25 @@ unsafe fn event_inner(
                 kind: e.kind,
                 ..Default::default()
             };
-            if e.kind == 1 {
+            if e.kind == 5 {
+                let view = s
+                    .requests
+                    .get_mut(&e.request)
+                    .and_then(|r| r.stream.as_mut())
+                    .and_then(|v| v.pending.take());
+                let Some(view) = view else {
+                    continue;
+                };
+                match data::publish_owned(view, context, e.request) {
+                    Ok(token) => event.args = token,
+                    Err(code) => {
+                        finish(&mut s, e.request, Err(code as u32), &mut signals);
+                        continue;
+                    }
+                }
+            }
+            if matches!(e.kind, 1 | 4) {
+                let r = s.requests.get(&e.request).ok_or(CLOSED)?;
                 event.registration = r.registration;
                 event.length = r.method.len() as u32;
                 if r.method.len() > capacity {
@@ -1136,13 +1288,26 @@ fn peer_lost(peer: u64) {
             .get(&id)
             .is_some_and(|r| matches!(r.remote, Some(RemoteRequest::Incoming { .. })))
         {
-            if let Some(r) = s.requests.remove(&id)
-                && let Some(RemoteRequest::Incoming { wire, .. }) = r.remote
-            {
-                s.incoming.remove(&(peer, wire));
+            if let Some(r) = s.requests.remove(&id) {
+                if let Some(RemoteRequest::Incoming { wire, .. }) = r.remote {
+                    s.incoming.remove(&(peer, wire));
+                }
+                if r.stream.is_some() && r.started && r.args.is_none() {
+                    s.stops.insert(id, r.target);
+                    queue(
+                        &mut s,
+                        r.target,
+                        Event {
+                            kind: 7,
+                            request: id,
+                        },
+                        &mut signals,
+                    );
+                }
             }
             for c in s.contexts.values_mut() {
-                c.events.retain(|e| e.kind == 3 || e.request != id);
+                c.events
+                    .retain(|e| matches!(e.kind, 3 | 7) || e.request != id);
             }
         } else {
             let code = if s.requests.get(&id).is_some_and(|r| r.started) {
@@ -1171,9 +1336,22 @@ fn reject_outgoing(peer: u64, wire: u64, code: u32) {
 }
 
 #[cfg(all(unix, not(target_os = "ios")))]
+fn reject_incoming_stream(peer: u64, wire: u64, code: u32) {
+    let mut s = lock();
+    let mut signals = Vec::new();
+    if let Some(token) = s.incoming.get(&(peer, wire)).copied() {
+        finish(&mut s, token, Err(code), &mut signals);
+    }
+    retire_ready(&mut s, &mut signals);
+    drop(s);
+    send(signals);
+}
+
+#[cfg(all(unix, not(target_os = "ios")))]
 fn receive(peer: u64, f: Frame) -> R<Vec<Signal>> {
     let mut signals = Vec::new();
-    if f.kind == remote::REQUEST {
+    if matches!(f.kind, remote::REQUEST | remote::STREAM_OPEN) {
+        let streaming = f.kind == remote::STREAM_OPEN;
         let (endpoint, method): (String, String) =
             serde_json::from_slice(&f.meta).map_err(|_| 9u32)?;
         if f.id == 0
@@ -1200,6 +1378,11 @@ fn receive(peer: u64, f: Frame) -> R<Vec<Signal>> {
             .map_or(0, |r| r.context);
         let failure = if reg.is_none() {
             Some(GONE)
+        } else if reg
+            .and_then(|n| s.registrations.get(&n))
+            .is_some_and(|r| r.streaming != streaming)
+        {
+            Some(MODE_MISMATCH)
         } else if request_full(&s, 0, target) || session_full(&s, peer) {
             Some(13)
         } else {
@@ -1219,13 +1402,17 @@ fn receive(peer: u64, f: Frame) -> R<Vec<Signal>> {
         s.requests.insert(
             token,
             Request {
+                stream: streaming.then(|| StreamState {
+                    configured: true,
+                    ..Default::default()
+                }),
                 created_us: crate::debug::now(),
                 caller: 0,
                 target,
                 registration,
                 args: Some(args),
                 method,
-                started: true,
+                started: !streaming,
                 deadline: (timeout != 0).then(|| Instant::now() + Duration::from_millis(timeout)),
                 result: None,
                 error_details: None,
@@ -1233,21 +1420,32 @@ fn receive(peer: u64, f: Frame) -> R<Vec<Signal>> {
             },
         );
         s.incoming.insert((peer, wire), token);
-        queue(
-            &mut s,
-            target,
-            Event {
-                kind: 1,
-                request: token,
-            },
-            &mut signals,
-        );
+        if streaming {
+            remote::send(peer, Frame::control(remote::STREAM_READY, wire, 0))?;
+        } else {
+            queue(
+                &mut s,
+                target,
+                Event {
+                    kind: 1,
+                    request: token,
+                },
+                &mut signals,
+            );
+        }
         drop(s);
         core().changed.notify_one();
         return Ok(signals);
     }
     let mut s = lock();
     match f.kind {
+        remote::STREAM_READY
+        | remote::STREAM_DATA
+        | remote::STREAM_ACCEPTED
+        | remote::STREAM_START
+        | remote::STREAM_END => {
+            receive_stream(&mut s, peer, f, &mut signals)?;
+        }
         remote::RESPONSE | remote::ERROR => {
             if f.id == 0 || !f.meta.is_empty() {
                 return Err(9);
@@ -1334,7 +1532,7 @@ pub(crate) fn catalog(out: &mut crate::debug::Collector) {
     {
         let s = lock();
         for (n, c) in &s.contexts {
-            out.push(record(id("dispatch",*n),"dispatch","attached",json!({"queued":c.events.len(),"queue_capacity":2*s.limits.requests+s.limits.registrations,"request_limit":s.limits.context_requests,"connection_limit":s.limits.context_connections}),vec![edge("belongsTo",id("context",*n))]));
+            out.push(record(id("dispatch",*n),"dispatch","attached",json!({"queued":c.events.len(),"queue_capacity":5*s.limits.requests+s.limits.registrations,"request_limit":s.limits.context_requests,"connection_limit":s.limits.context_connections}),vec![edge("belongsTo",id("context",*n))]));
             for event in c.events.iter().filter(|e| e.kind == 3) {
                 out.push(record(
                     id("registration", event.request),
@@ -1382,6 +1580,15 @@ pub(crate) fn catalog(out: &mut crate::debug::Collector) {
                 links,
             ));
         }
+        for (request, target) in &s.stops {
+            out.push(record(
+                id("stream-stop", *request),
+                "stream",
+                "stopping_producer",
+                json!({}),
+                vec![edge("belongsTo", id("context", *target))],
+            ));
+        }
         for (n, r) in &s.requests {
             let mut links = vec![];
             for c in [r.caller, r.target].into_iter().filter(|c| *c != 0) {
@@ -1391,6 +1598,9 @@ pub(crate) fn catalog(out: &mut crate::debug::Collector) {
                 links.push(edge("belongsTo", id("registration", r.registration)));
             }
             if let Some(v) = &r.args {
+                links.push(edge("holds", id("owner", v.owner.id)));
+            }
+            if let Some(v) = r.stream.as_ref().and_then(|stream| stream.pending.as_ref()) {
                 links.push(edge("holds", id("owner", v.owner.id)));
             }
             if let Some(v) = &r.error_details {
@@ -1405,7 +1615,7 @@ pub(crate) fn catalog(out: &mut crate::debug::Collector) {
             {
                 links.push(edge("managedBy", id("link", *peer)));
             }
-            out.push(record(id("request",*n),"request",if r.result.is_some(){"terminal_await_take"}else if r.started{"running"}else{"prepared"},json!({"created_us":r.created_us,"age_us":crate::debug::now().saturating_sub(r.created_us),"deadline_remaining_us":r.deadline.map(|d|d.saturating_duration_since(Instant::now()).as_micros().min(u64::MAX as u128) as u64),"error":r.result.as_ref().and_then(|r|r.as_ref().err()),"args_acquired":r.started&&r.args.is_none()}),links));
+            out.push(record(id("request",*n),"request",if r.result.is_some(){"terminal_await_take"}else if r.started{"running"}else{"prepared"},json!({"created_us":r.created_us,"age_us":crate::debug::now().saturating_sub(r.created_us),"deadline_remaining_us":r.deadline.map(|d|d.saturating_duration_since(Instant::now()).as_micros().min(u64::MAX as u128) as u64),"error":r.result.as_ref().and_then(|r|r.as_ref().err()),"args_acquired":r.started&&r.args.is_none(),"stream":r.stream.is_some(),"awaiting_handoff":r.stream.as_ref().is_some_and(|v|v.awaiting),"messages":r.stream.as_ref().map(|v|v.count)}),links));
         }
     }
     #[cfg(all(unix, not(target_os = "ios")))]
@@ -1435,6 +1645,7 @@ mod error_tests {
         s.requests.insert(
             1,
             Request {
+                stream: None,
                 created_us: 0,
                 caller: 0,
                 target: 0,

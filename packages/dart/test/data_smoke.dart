@@ -4,6 +4,7 @@ import 'dart:typed_data';
 import 'data_contract.dart';
 import 'builder_contract.dart';
 import 'package:flex_bootstrap/flex.dart';
+import 'package:flex_bootstrap/flex_bootstrap.dart';
 
 void expect(bool yes) {
   if (!yes) throw StateError('data assertion');
@@ -19,7 +20,15 @@ void fails(int code, void Function() f) {
   throw StateError('expected $code');
 }
 
-void main(List<String> args) {
+Future<void> main(List<String> args) async {
+  await BootstrapBinding(libraryPath: args[0]).command(
+    1,
+    input: {
+      'resources': {
+        'data': {'validate_data': true},
+      },
+    },
+  );
   final flex = Flex(libraryPath: args[0]);
   dataSmoke(flex);
   if (args.length > 1) {
@@ -134,6 +143,41 @@ void dataSmoke(Flex flex) {
       m.putInt64(k, k.length);
     }
   });
+  final absent = flex.buildMap((_) {});
+  expect(absent.indexOf('') == -1);
+  for (final target in [map, absent]) {
+    for (final index in [-1, target.length, 0x7fffffffffffffff]) {
+      fails(24, () => target.typeAt(index));
+      fails(24, () => target.isNullAt(index));
+      fails(24, () => target.getInt64At(index));
+      fails(24, () => target.getFloat64At(index));
+      fails(24, () => target.getBoolAt(index));
+      fails(24, () => target.getMapAt(index));
+      fails(24, () => target.getListAt(index));
+      fails(24, () => target.getStringAt(index));
+      fails(24, () => target.getBytesAt(index));
+      fails(24, () => target.getInt64ListAt(index));
+      fails(24, () => target.getFloat64ListAt(index));
+    }
+  }
+  for (final key in ['\u0000', '\ud800', '\udc00']) {
+    fails(25, () => map.indexOf(key));
+  }
+  final nullIndex = map.indexOf('null');
+  expect(map.isNullAt(nullIndex));
+  fails(22, () => map.getInt64At(nullIndex));
+  fails(22, () => map.getFloat64At(nullIndex));
+  fails(22, () => map.getBoolAt(nullIndex));
+  fails(22, () => map.getMapAt(nullIndex));
+  fails(22, () => map.getListAt(nullIndex));
+  fails(22, () => map.getStringAt(nullIndex));
+  fails(22, () => map.getBytesAt(nullIndex));
+  fails(22, () => map.getInt64ListAt(nullIndex));
+  fails(22, () => map.getFloat64ListAt(nullIndex));
+  expect(!map.isNullAt(map.indexOf('health')));
+  fails(22, () => map.getFloat64At(map.indexOf('health')));
+  fails(22, () => map.getInt64At(map.indexOf('negative')));
+  expect(map.indexOf('é') != map.indexOf('e\u0301'));
   expect(map.getString('name').toString() == 'Alice\u0000你好😀');
   expect(map.getInt64('health') == 100);
   expect(map.getInt64(FlexKey('health')) == 100);
@@ -212,8 +256,8 @@ void dataSmoke(Flex flex) {
   FlexString orphan() {
     return flex
         .buildMap((m) => m.putMap('c', (m) => m.putString('x', 'alive')))
-        .getMap('c')
-        .getString('x');
+        .getMapAt(0)
+        .getStringAt(0);
   }
 
   final kept = orphan();

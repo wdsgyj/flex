@@ -5,7 +5,7 @@ No raw profiles or build intermediates are retained. stdout is the report.
 import argparse, json, os, re, selectors, subprocess, time, urllib.parse, urllib.request
 from build_support import ROOT, OUT, app_build_lock, temporary, remove
 from build_acceptance import APP, run
-SCENARIOS=['loop','dart-map','ascii','unicode','prepared-ascii','prepared-unicode','typed-list','string-view','string-convert','encode-control']
+SCENARIOS=['loop','dart-map','ascii','unicode','prepared-ascii','prepared-unicode','indexed-ascii','indexed-unicode','locate-read','typed-list','string-view','string-convert','encode-control']
 
 def timing():
     with temporary('data-benchmark') as tmp:
@@ -65,7 +65,7 @@ def allocations():
                     if name in ['_Uint8List','_Node','FlexString','_OneByteString','_TwoByteString','_ByteDataView','_Uint8ArrayView','_Utf8Decoder']:
                         row[name]={k:m.get(k,0)-old.get(name,{}).get(k,0) for k in ['instancesAccumulated','accumulatedSize','instancesCurrent']}
                 rows[s]={'allocations_delta':row,'checksum':result['checksum'],'gc_during_sample':False}
-            for s in ['loop','dart-map','ascii','unicode','prepared-ascii','prepared-unicode','typed-list']:
+            for s in ['loop','dart-map','ascii','unicode','prepared-ascii','prepared-unicode','indexed-ascii','indexed-unicode','locate-read','typed-list']:
                 for c in ['_Uint8List','_Uint8ArrayView','_Node','FlexString']:
                     assert rows[s]['allocations_delta'][c]['instancesAccumulated']==0,(s,c)
             assert rows['string-view']['allocations_delta']['FlexString']['instancesAccumulated']==1000

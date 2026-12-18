@@ -22,7 +22,7 @@ Future<void> main(List<String> args) async {
   await debugContract(args.single);
   final flex = Flex(libraryPath: args.single);
   final value = flex.buildMap((b) => b.putInt64('n', 42));
-  await flex.register(
+  await flex.registerCall(
     'shutdown.rpc',
     (call) => Future<FlexMap>.delayed(
       const Duration(milliseconds: 100),

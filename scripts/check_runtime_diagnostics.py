@@ -40,5 +40,5 @@ def main():
             run(['--test','data'])
             env['ASAN_OPTIONS']='detect_leaks=0:halt_on_error=1'
         for _ in range(args.rounds):
-            run(['--test','debug','--test','rpc','--test','remote_rpc','--test','upgrade'])
+            run(['--test','debug','--test','rpc','--test','stream','--test','remote_rpc','--test','upgrade'])
 if __name__=='__main__':main()

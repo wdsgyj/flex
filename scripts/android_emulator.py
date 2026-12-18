@@ -37,6 +37,7 @@ def main():
     parser=argparse.ArgumentParser();parser.add_argument('--runs',type=int,default=1);args=parser.parse_args()
     if not 1<=args.runs<=10:parser.error('--runs must be 1..10')
     with emulator() as device:
+        subprocess.run([sys.executable,ROOT/'scripts/check_android_jni.py','--device',device],check=True)
         subprocess.run([sys.executable,ROOT/'scripts/smoke_data.py','android','--device',device],check=True)
         for attempt in range(args.runs):
             print(f'Android cold start {attempt+1}/{args.runs}',flush=True)

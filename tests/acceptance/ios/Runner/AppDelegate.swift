@@ -10,7 +10,9 @@ import UIKit
     }
   }
 
-  private let benchmark = ProcessInfo.processInfo.environment["FLEX_RPC_BENCHMARK"] == "1"
+  private let benchmark =
+    ProcessInfo.processInfo.environment["FLEX_RPC_BENCHMARK"] == "1"
+    || Bundle.main.object(forInfoDictionaryKey: "FlexRpcBenchmark") as? Bool == true
   private var benchmarkChannel: FlutterMethodChannel?
   private var benchmarkBinary: FlutterBasicMessageChannel?
   private var primaryOwner: Task<BootstrapContext, Error>?
@@ -24,6 +26,7 @@ import UIKit
     didFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?
   ) -> Bool {
     if benchmark {
+      application.isIdleTimerDisabled = true
       pluginRegistrant = self
       Task {
         do {
@@ -38,7 +41,7 @@ import UIKit
           )
           let flex = try Flex()
           nativeRpc = flex
-          _ = try await flex.register("bench.local") { call in
+          _ = try await flex.registerCall("bench.local") { call in
             guard try call.args.getInt64("n") == 42 else { throw FlexRpcFailure(36) }
             return call.args
           }
@@ -89,7 +92,12 @@ import UIKit
           name: UIApplication.didReceiveMemoryWarningNotification, object: nil)
         reply(nil)
       } else if call.method == "trial" {
-        reply(Int(ProcessInfo.processInfo.environment["FLEX_BENCH_TRIAL"] ?? "0") ?? 0)
+        let path = FileManager.default.temporaryDirectory.appendingPathComponent(
+          "flex-benchmark-trial")
+        let trial =
+          ProcessInfo.processInfo.environment["FLEX_BENCH_TRIAL"]
+          ?? (try? String(contentsOf: path, encoding: .utf8)) ?? "0"
+        reply(Int(trial.trimmingCharacters(in: .whitespacesAndNewlines)) ?? 0)
       } else if call.method == "metrics" {
         var usage = rusage()
         getrusage(RUSAGE_SELF, &usage)

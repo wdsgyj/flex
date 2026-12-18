@@ -6,7 +6,7 @@ use std::ffi::c_void;
 use std::sync::OnceLock;
 
 extern "system" fn resource_limits(mut env: JNIEnv, _: JClass) -> jni::sys::jlongArray {
-    let mut values = [0u64; 13];
+    let mut values = [0u64; 14];
     let code = unsafe { crate::resources::flex_resource_limits(values.as_mut_ptr()) };
     if code != 0 {
         let _ = env.throw_new(
@@ -15,7 +15,7 @@ extern "system" fn resource_limits(mut env: JNIEnv, _: JClass) -> jni::sys::jlon
         );
         return std::ptr::null_mut();
     }
-    let Ok(array) = env.new_long_array(13) else {
+    let Ok(array) = env.new_long_array(14) else {
         return std::ptr::null_mut();
     };
     let values = values.map(|n| n as i64);

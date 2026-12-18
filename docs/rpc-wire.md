@@ -40,6 +40,11 @@ Android/macOS 私有实现协议；iOS 不编译数据平面。公共 API、错�
 | 7 Cancel | request 指定对方收到的请求，其余为空/0 |
 | 8 EndpointGone | metadata 为 Endpoint 规范 JSON 字符串，其余为空/0 |
 | 9 Goodbye | request/aux=0，无 metadata/body |
+| 17 StreamOpen | metadata 为 `[Endpoint, method]`；body 为 FlexMap；aux 为剩余期限 |
+| 18 StreamReady / 19 StreamStart | 宣告对端已准备/首次订阅启动，body 为空 |
+| 20 StreamData | body 为当前一条 FlexMap；未收到 Accepted 前不得发送下一条 |
+| 21 StreamAccepted | 接收语言入口后确认当前消息 |
+| 22 StreamEnd | 正常完成，body 为空 |
 
 Shared 新增帧：
 
@@ -49,6 +54,7 @@ Shared 新增帧：
 | 11 RegionAck | id=exportId，其余为空/0；确认接收映射成功 |
 | 12 DropExport | id/aux=0，body 为 1～64 个 u64 exportId，支持批量、重复及迟到归还 |
 | 13 SharedRequest / 14 SharedResponse | Request/Response 的 metadata、id、aux 语义不变，body 改为共享描述符 |
+| 23 SharedStreamOpen / 24 SharedStreamData | StreamOpen/StreamData 使用相同共享描述符 |
 
 Debug 使用 15 DebugRequest（body 为最多 1024 字节查询 JSON）、16 DebugResponse（aux=0 时 body 为最多 12000 字节来源报告，失败时 aux=错误码且 body 为空）；独立 request 编号，metadata 为空。只允许已协商能力且双方明确授权的只读操作；不递归转发。
 
@@ -69,6 +75,12 @@ Local/Socket 共用准备、启动、取消、期限、完成及上下文退出�
 reader/writer 独立；Dart 通知直接 post 到目标 isolate，native handler 在 4 个 RPC worker 中执行，派发队列最多 64 项。native 仍自行决定 UI/actor 调度，并允许并发和重入。派发满终结相关链路；业务必须为可能长期等待的调用设置期限。回调不持 Core/网络锁。Debug 提供链路数量、所属实例和队列容量，不含方法、载荷、路由或密钥。
 
 Inline 接收先验证完整 FlexMap，再发布不可变 Owner。子 Map 作为结果时只序列化可达子树，不能把父对象的无关字段传给对端。取消、迟到完成、上下文退出和断连均结束 Core 的请求持有；业务已取得的视图继续有效。
+
+## 流会话
+
+StreamOpen 检查对端注册类型、路由和请求预算后回复 Ready，但不调用 handler。首次订阅完成安装后发送 Start；取消先到则不启动。每流最多一个待语言接受的 Data；Accepted 不承担 Owner 释放，也不等待用户处理或检查监听者数量。Data/Start 均校验状态，重复启动、未确认时再次 Data、无待确认时 Accepted 视为协议错误。终态仍使用 Error/Cancel 或 StreamEnd；迟到帧丢弃，不重试。
+
+期限包含 Prepared 阶段。终止使未交付数据失效，唤醒语言侧发送者；不等待不合作 handler。完成待领取、停止通知待派发仍计入配额，防止语言入口停滞时无限积累。Debug 的请求资源列出 stream、状态、消息数和 awaiting_handoff，并连接 Context/Owner/Link；停止通知有独立归属记录，不跟踪订阅者。共享区域归还继续使用 DropExport，不以 Accepted 或会话关闭代替。
 
 ## 共享存储与退役
 

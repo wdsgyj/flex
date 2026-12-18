@@ -9,7 +9,7 @@ final class RuntimeTests: XCTestCase, @unchecked Sendable {
     try await runtime.initialize(debugEnabled: true)
     let flex = try Flex()
     let args = try flex.buildMap { try $0.putInt64("n", 42) }
-    let registration = try await flex.register("swift.upgrade") { call in call.args }
+    let registration = try await flex.registerCall("swift.upgrade") { call in call.args }
     let connection = try await flex.lookup("swift.upgrade")
     do {
       try await runtime.initialize()

@@ -79,12 +79,16 @@ def main():
             run(['dart','run','test/resources_smoke.dart',str(OUT/'native/libflex_runtime.dylib')],ROOT/'packages/dart')
             run(['dart','run','test/bootstrap_smoke.dart',str(OUT/'native/libflex_runtime.dylib')],ROOT/'packages/dart')
             run(['dart','run','test/rpc_smoke.dart',str(OUT/'native/libflex_runtime.dylib')],ROOT/'packages/dart')
+            run(['dart','run','test/stream_smoke.dart',str(OUT/'native/libflex_runtime.dylib')],ROOT/'packages/dart')
             with temporary('dart-aot') as tmp:
                 binary=tmp/'bootstrap-smoke'
                 run(['dart','compile','exe','test/bootstrap_smoke.dart','-o',str(binary)],ROOT/'packages/dart')
                 run([binary,OUT/'native/libflex_runtime.dylib'])
                 binary=tmp/'rpc-smoke'
                 run(['dart','compile','exe','test/rpc_smoke.dart','-o',str(binary)],ROOT/'packages/dart')
+                run([binary,OUT/'native/libflex_runtime.dylib'])
+                binary=tmp/'stream-smoke'
+                run(['dart','compile','exe','test/stream_smoke.dart','-o',str(binary)],ROOT/'packages/dart')
                 run([binary,OUT/'native/libflex_runtime.dylib'])
         finally:remove(ROOT/'packages/swift/.build')
     else:

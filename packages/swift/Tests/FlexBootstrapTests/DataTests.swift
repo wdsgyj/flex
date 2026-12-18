@@ -131,16 +131,17 @@ final class DataTests: XCTestCase {
     fails(24) { _ = try empty.keyAt(-1) }
     fails(24) { _ = try map.getInt64List("ints").get(2) }
     func orphan() throws -> FlexString {
-      try flex.buildMap { try $0.putMap("c") { try $0.putString("x", "alive") } }.getMap("c")
-        .getString("x")
+      try flex.buildMap { try $0.putMap("c") { try $0.putString("x", "alive") } }.getMapAt(0)
+        .getStringAt(0)
     }
     let retained = try orphan()
     XCTAssertEqual(retained.toString(), "alive")
+    let healthIndex = try map.indexOf("health")
     let group = DispatchGroup()
     for _ in 0..<8 {
       group.enter()
       DispatchQueue.global().async {
-        for _ in 0..<1000 { XCTAssertEqual(try? map.getInt64("health"), 100) }
+        for _ in 0..<1000 { XCTAssertEqual(try? map.getInt64At(healthIndex), 100) }
         XCTAssertEqual(retained.toString(), "alive")
         group.leave()
       }
@@ -148,7 +149,9 @@ final class DataTests: XCTestCase {
     group.wait()
   }
 
-  func testUpstreamFixtures() throws {
+  func testUpstreamFixtures() async throws {
+    let binding = try BootstrapBinding()
+    let host = try await binding.command(1, json: #"{"resources":{"data":{"validate_data":true}}}"#)
     let base = URL(fileURLWithPath: #filePath).deletingLastPathComponent().appendingPathComponent(
       "../../../../tests/fixtures/data/wire"
     ).standardizedFileURL
@@ -156,5 +159,6 @@ final class DataTests: XCTestCase {
       try Data(contentsOf: base.deletingLastPathComponent().appendingPathComponent($0))
     }
     try DataContract.lifetime()
+    _ = try await binding.command(7, handle: host.handle)
   }
 }

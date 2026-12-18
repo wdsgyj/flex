@@ -644,6 +644,43 @@ mod tests {
     }
 
     #[test]
+    fn data_validation_policy_applies_to_inline_and_shared_receive() {
+        const FLAG: &str = "FLEX_RECEIVE_VALIDATION_TEST";
+        if std::env::var_os(FLAG).is_none() {
+            assert!(std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", "rpc::remote::shared::tests::data_validation_policy_applies_to_inline_and_shared_receive"])
+                .env(FLAG, "1").status().unwrap().success());
+            return;
+        }
+        assert!(!crate::resources::current().data.validate_data);
+        let mut bytes = data(5000);
+        let text = "中文🦀 retained".as_bytes();
+        let at = bytes.windows(text.len()).position(|s| s == text).unwrap();
+        bytes[at] = 0xff;
+        for validate in [false, true, false] {
+            let mut config = crate::resources::Config::default();
+            config.data.validate_data = validate;
+            let _policy = crate::resources::configure(&config);
+            let mut inline = Frame::control(REQUEST, 1, 0);
+            inline.body = bytes.clone();
+            let received = inline.into_view();
+            assert_eq!(received.err(), if validate { Some(25) } else { None });
+            let tx = session(70901);
+            let rx = session(70902);
+            let (offer, descriptor) = tx.export(&bytes).unwrap();
+            let ack = rx.control(pass(&offer)).unwrap().unwrap();
+            tx.control(ack).unwrap();
+            tx.commit(offer.id);
+            let received = rx.import(&descriptor.body);
+            // Do not read the deliberately malformed nested text in unchecked mode.
+            assert_eq!(received.err(), if validate { Some(25) } else { None });
+            tx.stop();
+            rx.stop();
+            assert_eq!(tx.snapshot()["exports"], 0);
+        }
+    }
+
+    #[test]
     fn real_fd_delivery_child_lifetime_retirement_and_new_storage() {
         let tx = session(70001);
         let rx = session(70002);

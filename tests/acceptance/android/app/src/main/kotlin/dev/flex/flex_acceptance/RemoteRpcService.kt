@@ -5,6 +5,7 @@ import android.content.Intent
 import android.util.Log
 import dev.flex.runtime.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collect
 import org.json.JSONObject
 
 /** Independent Core instance, private to the App UID. */
@@ -24,7 +25,10 @@ class RemoteRpcService : Service() {
         super.onDestroy()
     }
 
-    override fun onBind(intent: Intent?) = null
+    override fun onBind(intent: Intent?): android.os.IBinder {
+        onStartCommand(intent, 0, 0)
+        return android.os.Binder()
+    }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (!running.compareAndSet(false, true)) return START_NOT_STICKY
@@ -36,7 +40,7 @@ class RemoteRpcService : Service() {
                 val f = Flex()
                 flex = f
                 registration =
-                    f.register("remote.rpc") { call ->
+                    f.registerCall("remote.rpc") { call ->
                         when (call.method) {
                             "echo" -> call.args
                             "throw" -> throw IllegalStateException("unexpected remote")
@@ -50,10 +54,37 @@ class RemoteRpcService : Service() {
                         }
                     }
 
-                f.registerAsync("remote.keep", scope) { call ->
+                f.registerStream("remote.stream", scope) { call, output ->
+                    if (call.method == "throw")
+                        throw FlexRpcFailure(9004, "stream remote failure", "stream-origin:42")
+                    if (call.method == "hold") {
+                        delay(30000)
+                        return@registerStream
+                    }
+                    if (call.method == "reverse") {
+                        val stream = f.lookup("dart.stream").openStream("normal", call.args)
+                        var count = 0L
+                        stream.messages.collect { count++ }
+                        stream.awaitDone()
+                        output.send(f.buildMap { it.putInt64("count", count) })
+                    } else {
+                        repeat(3) { output.send(call.args) }
+                    }
+                }
+                f.registerCall("remote.keep", scope) { call ->
                     when (call.method) {
                         "identity" ->
                             f.buildMap { it.putInt64("pid", android.os.Process.myPid().toLong()) }
+                        "validationPolicy" -> {
+                            check(intent!!.getBooleanExtra("benchmark", false))
+                            val data =
+                                (BootstrapBinding().command(14).data as JSONObject).getJSONObject(
+                                    "data"
+                                )
+                            f.buildMap {
+                                it.putBool("validate_data", data.getBoolean("validate_data"))
+                            }
+                        }
                         "collect" -> {
                             check(intent!!.getBooleanExtra("benchmark", false))
                             System.gc()
@@ -92,7 +123,7 @@ class RemoteRpcService : Service() {
                             call.args
                         }
                         "replace" -> {
-                            registration = f.register("remote.rpc") { it.args }
+                            registration = f.registerCall("remote.rpc") { it.args }
                             call.args
                         }
                         "die" -> {

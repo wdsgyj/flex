@@ -111,7 +111,7 @@ def main():
             previous = os.environ.get('FLEX_DM_E2E')
             os.environ['FLEX_DM_E2E'] = '1'
             try:
-                capture([app/'Contents/MacOS/flex_acceptance'], ['FLEX_DM_IDENTITY_PASS', 'FLEX_DM_E2E_PASS'], diagnostics=True)
+                capture([app/'Contents/MacOS/flex_acceptance'], ['FLEX_DM_STREAM_PASS', 'FLEX_DM_IDENTITY_PASS', 'FLEX_DM_E2E_PASS'], diagnostics=True)
             finally:
                 if previous is None:
                     os.environ.pop('FLEX_DM_E2E', None)

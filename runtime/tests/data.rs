@@ -1,5 +1,14 @@
 use flex_runtime::data::*;
 
+fn checked_runtime() {
+    static INIT: std::sync::Once = std::sync::Once::new();
+    INIT.call_once(|| {
+        flex_runtime::bootstrap::shared()
+            .execute(1, 0, br#"{"resources":{"data":{"validate_data":true}}}"#)
+            .unwrap();
+    });
+}
+
 fn error<T>(r: Result<T>, expected: Error) {
     match r {
         Err(e) => assert_eq!(e, expected),
@@ -9,6 +18,7 @@ fn error<T>(r: Result<T>, expected: Error) {
 
 #[test]
 fn strict_types_missing_null_and_nested_views() {
+    checked_runtime();
     let root = build_map(Limits::default(), |m| {
         m.put_null("null")?;
         m.put_bool("bool", true)?;
@@ -37,13 +47,45 @@ fn strict_types_missing_null_and_nested_views() {
     error(root.get_string("bytes"), Error::TypeMismatch);
     assert_eq!(root.get_int64_or("absent", 42).unwrap(), 42);
     error(root.get_int64_or("null", 42), Error::TypeMismatch);
+    assert_eq!(root.index_of("missing").unwrap(), None);
+    let at = |key| root.index_of(key).unwrap().unwrap();
+    assert!(root.is_null_at(at("null")).unwrap());
+    assert!(!root.is_null_at(at("int")).unwrap());
+    assert_eq!(root.type_at(at("text")).unwrap(), FlexType::String);
+    assert_eq!(root.get_int64_at(at("int")).unwrap(), 7);
+    assert_eq!(root.get_float64_at(at("float")).unwrap(), 7.0);
+    assert!(root.get_bool_at(at("bool")).unwrap());
+    error(root.get_float64_at(at("int")), Error::TypeMismatch);
+    error(root.get_int64_at(at("float")), Error::TypeMismatch);
+    error(root.get_int64_at(at("null")), Error::TypeMismatch);
+    error(root.get_float64_at(at("null")), Error::TypeMismatch);
+    error(root.get_bool_at(at("null")), Error::TypeMismatch);
+    error(root.get_map_at(at("null")), Error::TypeMismatch);
+    error(root.get_list_at(at("null")), Error::TypeMismatch);
+    error(root.get_string_at(at("null")), Error::TypeMismatch);
+    error(root.get_bytes_at(at("null")), Error::TypeMismatch);
+    error(root.get_int64_list_at(at("null")), Error::TypeMismatch);
+    error(root.get_float64_list_at(at("null")), Error::TypeMismatch);
+    for invalid in [root.len(), usize::MAX] {
+        error(root.type_at(invalid), Error::IndexOutOfRange);
+        error(root.is_null_at(invalid), Error::IndexOutOfRange);
+        error(root.get_int64_at(invalid), Error::IndexOutOfRange);
+        error(root.get_float64_at(invalid), Error::IndexOutOfRange);
+        error(root.get_bool_at(invalid), Error::IndexOutOfRange);
+        error(root.get_map_at(invalid), Error::IndexOutOfRange);
+        error(root.get_list_at(invalid), Error::IndexOutOfRange);
+        error(root.get_string_at(invalid), Error::IndexOutOfRange);
+        error(root.get_bytes_at(invalid), Error::IndexOutOfRange);
+        error(root.get_int64_list_at(invalid), Error::IndexOutOfRange);
+        error(root.get_float64_list_at(invalid), Error::IndexOutOfRange);
+    }
     let (text, bytes, map, list, ints, floats) = (
-        root.get_string("text").unwrap(),
-        root.get_bytes("bytes").unwrap(),
-        root.get_map("map").unwrap(),
-        root.get_list("list").unwrap(),
-        root.get_int64_list("ints").unwrap(),
-        root.get_float64_list("floats").unwrap(),
+        root.get_string_at(at("text")).unwrap(),
+        root.get_bytes_at(at("bytes")).unwrap(),
+        root.get_map_at(at("map")).unwrap(),
+        root.get_list_at(at("list")).unwrap(),
+        root.get_int64_list_at(at("ints")).unwrap(),
+        root.get_float64_list_at(at("floats")).unwrap(),
     );
     let grandchild = list.get_map(0).unwrap().get_string("x").unwrap();
     drop(root);
@@ -59,6 +101,7 @@ fn strict_types_missing_null_and_nested_views() {
 
 #[test]
 fn integer_float_widths_and_empty_collections() {
+    checked_runtime();
     let ints = [
         i64::MIN,
         i32::MIN as i64 - 1,
@@ -133,6 +176,7 @@ fn integer_float_widths_and_empty_collections() {
 
 #[test]
 fn keys_match_exact_utf8_and_sort_without_language_strings() {
+    checked_runtime();
     let keys = [
         "", "a", "aa", "A", "é", "e\u{301}", "设置", "😀", "a😀", "a设置",
     ];
@@ -150,9 +194,12 @@ fn keys_match_exact_utf8_and_sort_without_language_strings() {
     sorted.sort_by(|a, b| a.as_bytes().cmp(b.as_bytes()));
     for (i, k) in sorted.iter().enumerate() {
         assert_eq!(m.key_at(i).unwrap().as_str(), *k);
+        assert_eq!(m.index_of(k).unwrap(), Some(i));
+        assert_eq!(m.get_int64_at(i).unwrap(), m.get_int64(k).unwrap());
     }
     error(m.key_at(keys.len()), Error::IndexOutOfRange);
     error(m.get_int64("a\0"), Error::InvalidString);
+    error(m.index_of("a\0"), Error::InvalidString);
     error(
         build_map(Limits::default(), |m| m.put_null("a\0b")),
         Error::InvalidString,
@@ -169,6 +216,7 @@ fn keys_match_exact_utf8_and_sort_without_language_strings() {
 
 #[test]
 fn builders_expire_poison_on_errors_and_cannot_edit_suspended_parent() {
+    checked_runtime();
     let mut saved = None;
     let mut nested = None;
     build_map(Limits::default(), |m| {
@@ -211,6 +259,7 @@ fn builders_expire_poison_on_errors_and_cannot_edit_suspended_parent() {
 
 #[test]
 fn growth_and_owned_import_keep_bytes_and_children_stable() {
+    checked_runtime();
     let m = build_map(Limits::default(), |m| {
         m.put_string("first", "small")?;
         for i in 0..2000 {
@@ -244,6 +293,7 @@ fn nested(l: ListBuilder, n: usize) -> Result<()> {
 
 #[test]
 fn depth_size_collection_and_work_limits_are_enforced() {
+    checked_runtime();
     let limited = Limits {
         max_depth: 4,
         ..Limits::default()
@@ -323,6 +373,7 @@ fn depth_size_collection_and_work_limits_are_enforced() {
 // encoder's own output. The Python cross-check additionally verifies both ways.
 #[test]
 fn upstream_fixed_fixtures() {
+    checked_runtime();
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/data/wire");
     let manifest: serde_json::Value =
         serde_json::from_slice(&std::fs::read(base.join("cases.json")).unwrap()).unwrap();
@@ -488,6 +539,7 @@ fn traverse_list(l: &FlexList) {
 
 #[test]
 fn bounded_deterministic_mutation_fuzz_and_truncation() {
+    checked_runtime();
     let base = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../tests/fixtures/data/wire");
     let mut corpus = Vec::new();
     for entry in std::fs::read_dir(base).unwrap() {

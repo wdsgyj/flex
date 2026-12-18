@@ -10,17 +10,21 @@ import 'package:flex_bootstrap/flex.dart';
 import 'data_tests/data_smoke.dart' show dataSmoke;
 import 'data_tests/data_contract.dart';
 import 'data_tests/builder_contract.dart';
+import 'data_tests/stream_contract.dart' show streamContract;
 import 'data_tests/rpc_contract.dart' show rpcContract;
 import 'data_tests/debug_contract.dart' show debugContract;
 import 'data_tests/remote_contract.dart' show remoteContract;
 import 'data_tests/data_benchmark.dart' show registerDataBenchmark;
 import 'rpc_benchmark.dart' show runRpcBenchmark;
+import 'isolate_benchmark.dart' show runIsolateBenchmark;
+import 'validation_benchmark.dart' show runValidationBenchmark;
 import 'dm_e2e.dart' show dmE2e;
 import 'package:flex_bootstrap/flex_bootstrap.dart';
 
 // Only the independent-VM test host receives a concrete image path.
-String dmCorePath() =>
-    '${File(Platform.resolvedExecutable).parent.path}/../Frameworks/FlexRuntime.framework/FlexRuntime';
+String dmCorePath() => Platform.isAndroid
+    ? 'libflex_runtime.so'
+    : '${File(Platform.resolvedExecutable).parent.path}/../Frameworks/FlexRuntime.framework/FlexRuntime';
 
 Future<T> eventually<T>(Future<T> Function() action) async {
   Object? error;
@@ -50,6 +54,10 @@ void main() {
         print('FLEX_DM_E2E_FAIL $error $stack');
       }
     }());
+  } else if (const bool.fromEnvironment('flex.validationBenchmark')) {
+    unawaited(runValidationBenchmark());
+  } else if (const bool.fromEnvironment('flex.isolateBenchmark')) {
+    unawaited(runIsolateBenchmark());
   } else if (const bool.fromEnvironment('flex.rpcBenchmark')) {
     unawaited(runRpcBenchmark(null));
   } else if (const bool.fromEnvironment('flex.benchmark')) {
@@ -116,6 +124,8 @@ Future<void> smoke() async {
     print('FLEX_MULTI_ENGINE_PASS');
     await rpcContract(null, native: true);
     print('FLEX_DART_RPC_PASS');
+    await streamContract(null, platform: Platform.operatingSystem);
+    print('FLEX_STREAM_PASS');
     await Future<void>.delayed(const Duration(milliseconds: 300));
     await eventually(() async {
       final data = (await binding.command(8)).data as Map;
@@ -135,7 +145,11 @@ Future<void> smoke() async {
     await context.lookup('platform.native');
     await context.close();
     await debugContract(null);
-    if (!Platform.isIOS) await remoteContract(null);
+    if (!Platform.isIOS) {
+      await eventually(() => flex.lookup('remote.stream'));
+      await streamContract(null, platform: 'remote');
+      await remoteContract(null);
+    }
     final snapshot = (await binding.command(8)).data;
     print('FLEX_ACCEPTANCE_PASS ${Platform.operatingSystem} $snapshot');
   } catch (e, st) {
@@ -154,7 +168,7 @@ Future<void> _secondaryRpc() async {
     await acceptanceHost();
     final flex = Flex();
     await eventually(
-      () => flex.register('dart.secondary.rpc', (call) {
+      () => flex.registerCall('dart.secondary.rpc', (call) {
         if (call.method == 'hold') return Completer<FlexMap>().future;
         return flex.buildMap((b) => b.putString('engine', 'secondary'));
       }),
@@ -170,7 +184,7 @@ void ffiFirst(List<String> args) async {
   final context = await binding.openContext('loader.dart');
   await context.register('loader.dart');
   final flex = Flex();
-  await flex.register('loader.echo', (call) => call.args);
+  await flex.registerCall('loader.echo', (call) => call.args);
   final marker = File(args.single);
   final pending = File('${marker.path}.pending');
   await pending.writeAsString(jsonEncode({'instance': binding.instance}));

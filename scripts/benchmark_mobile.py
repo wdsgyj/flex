@@ -1,12 +1,15 @@
 #!/usr/bin/env python3
 """Same-fixture MethodChannel/BinaryChannel/FFI comparison on arm64 devices.
-Only latest JSON results survive; temporary apps, symbols, logs and AVD are removed.
+Latest JSON results survive; Android also retains its stripped APK and matching symbols.
+Compiler intermediates, logs and temporary AVD are removed.
 """
-import argparse, base64, contextlib, json, os, pathlib, re, selectors, statistics, subprocess, time
+import argparse, base64, contextlib, json, os, pathlib, re, selectors, shutil, statistics, subprocess, time
 from build_support import ROOT, OUT, app_build_lock, temporary, latest_outputs, remove
 from build_acceptance import APP, run
 from android_emulator import emulator
 from benchmark_rpc import flutter_version, validate_capacity_results
+from benchmark_isolates import validate_isolate_results, isolate_summary, RPC_ROWS
+from benchmark_validation import validate_validation_results, validation_summary
 
 DEFINES=['--dart-define=flex.rpcBenchmark=true']
 IOS_BUNDLE='dev.flex.flexAcceptance'
@@ -22,14 +25,14 @@ def default_android_device():
     return physical[0] if physical else 'booted'
 
 
-def capture(command, launch=None, env=None, companion=None, load_report=None, expected_rows=323):
+def capture(command, launch=None, env=None, companion=None, load_report=None, expected_rows=323, validate=validate_capacity_results):
     started=time.monotonic();ready=None;chunks={};expected=None
     process=subprocess.Popen(list(map(str,command)),stdout=subprocess.PIPE,stderr=subprocess.STDOUT,env=env)
     poll=selectors.DefaultSelector();poll.register(process.stdout,selectors.EVENT_READ)
     processes=[process];pending={process.stdout:b''}
     def finish(result):
         if not result['checksum'] or len(result['results'])!=expected_rows:raise RuntimeError('Incomplete fixture matrix')
-        validate_capacity_results(result)
+        validate(result)
         result.update(launch_to_ready_us=ready,launch_to_report_seconds=time.monotonic()-started)
         return result
     if companion:
@@ -113,21 +116,35 @@ def ios_runs(tmp,args):
     return metadata,rows
 
 
-def android_build(tmp,unassisted=False):
+def android_build(tmp,unassisted=False,isolates=False,validation=False):
     run(['python3','scripts/build_loader_probe.py'])
     run(['flutter','build','apk','--release','--target-platform','android-arm64','--tree-shake-icons',
-         '--split-debug-info='+str(tmp/'symbols/dart'),*DEFINES,'--dart-define=flex.rpcLocalOnly=false','--dart-define=flex.rpcUnassisted='+str(unassisted).lower()],APP)
+         '--split-debug-info='+str(tmp/'symbols/dart'),*DEFINES,'--dart-define=flex.validationBenchmark='+str(validation).lower(),'--dart-define=flex.isolateBenchmark='+str(isolates).lower(),'--dart-define=flex.rpcLocalOnly=false','--dart-define=flex.rpcUnassisted='+str(unassisted).lower()],APP)
     # Gradle/R8 strips the installed APK; native/Dart symbols stay in this scope.
     return APP/'build/app/outputs/flutter-apk/app-release.apk'
 
 
+@contextlib.contextmanager
+def android_awake(adb):
+    # MIUI can suspend the Flutter root isolate behind keyguard despite Activity
+    # KEEP_SCREEN_ON. Restore the exact device setting even on a failed run.
+    previous=subprocess.check_output(adb+['shell','settings','get','global','stay_on_while_plugged_in'],text=True).strip()
+    try:
+        run(adb+['shell','svc','power','stayon','true'])
+        yield
+    finally:
+        command=['delete','global','stay_on_while_plugged_in'] if previous=='null' else ['put','global','stay_on_while_plugged_in',previous]
+        run(adb+['shell','settings',*command])
+
+
 def android_runs(tmp,args):
-    apk=android_build(tmp,args.unassisted)
+    apk=android_build(tmp,args.unassisted,args.isolates,args.validation)
     sdk=pathlib.Path(os.environ.get('ANDROID_HOME',str(pathlib.Path.home()/'Library/Android/sdk')))
     context=emulator() if args.device=='booted' else contextlib.nullcontext(args.device)
     rows=[]
-    with context as device:
+    with context as device, contextlib.ExitStack() as cleanup:
         adb=[sdk/'platform-tools/adb','-s',device]
+        cleanup.enter_context(android_awake(adb))
         def prop(name):return subprocess.check_output(adb+['shell','getprop',name],text=True).strip()
         if prop('ro.product.cpu.abi')!='arm64-v8a':raise RuntimeError('Only arm64 Android is supported')
         simulated=prop('ro.kernel.qemu')=='1'
@@ -136,21 +153,34 @@ def android_runs(tmp,args):
             'device_kind':'emulator' if simulated else 'physical','soc':prop('ro.soc.model'),
             'mode':'Flutter Release/AOT; Rust Release LTO; Kotlin R8',
             'gc_policy':'32 MiB disposable Dart heap pressure, System.gc in host and remote process + Flutter notifyLowMemoryWarning between cases, outside timers; no forced GC within case'}
+        if args.isolates or args.validation:metadata['gc_policy']='32 MiB disposable Dart heap pressure, System.gc in host + Flutter notifyLowMemoryWarning between cases, checked native handle/capacity fence outside timers; remote-process collection in validation mode only, no forced GC within a case'
         if simulated:metadata['emulator_version']=subprocess.check_output([sdk/'emulator/emulator','-version'],text=True).splitlines()[0]
         run(adb+['install','-r',apk])
         try:
-            for trial in range(args.runs):
+            starts=[(trial,flag) for trial in range(args.runs)
+                    for flag in ([False,True] if trial%2==0 else [True,False]) ] if args.validation else [(trial,False) for trial in range(args.runs)]
+            for trial,flag in starts:
                 run(adb+['shell','am','force-stop',ANDROID_BUNDLE])
                 run(adb+['logcat','-c'])
                 run(adb+['shell','input','keyevent','KEYCODE_WAKEUP'])
-                row=capture(adb+['logcat','-v','raw','-s','FlexAcceptance:I','flutter:I'],expected_rows=418,
+                row=capture(adb+['logcat','-v','raw','-s','FlexAcceptance:I','flutter:I'],
+                    expected_rows=56 if args.validation else RPC_ROWS if args.isolates else 418,
+                    validate=validate_validation_results if args.validation else validate_isolate_results if args.isolates else validate_capacity_results,
                     load_report=lambda:json.loads(subprocess.check_output(adb+['exec-out','cat',f'/sdcard/Android/data/{ANDROID_BUNDLE}/files/rpc-benchmark.json'],timeout=30)),
                     launch=lambda:run(adb+['shell','am','start','-n',ANDROID_BUNDLE+'/.MainActivity',
-                        '--ez','flexBenchmark','true','--ei','flexTrial',str(trial)]))
-                row['trial']=trial;rows.append(row);print('ANDROID_BENCHMARK_PASS',trial+1,flush=True)
+                        '--ez','flexBenchmark','true','--ei','flexTrial',str(trial),
+                        '--ez','flexValidateData',str(flag).lower()]))
+                if args.validation and row['validate_data']!=flag:raise RuntimeError('Host policy does not match requested policy')
+                row['trial']=trial;rows.append(row);print('ANDROID_BENCHMARK_PASS',trial+1,'validation='+str(flag),flush=True)
         finally:
             subprocess.run(adb+['shell','am','force-stop',ANDROID_BUNDLE],stdout=subprocess.DEVNULL)
             subprocess.run(adb+['uninstall',ANDROID_BUNDLE],stdout=subprocess.DEVNULL)
+    shutil.copy2(apk,tmp/'app-release.apk')
+    shutil.copy2(APP/'build/app/outputs/mapping/release/mapping.txt',tmp/'symbols/mapping.txt')
+    shutil.copytree(OUT/'symbols/android',tmp/'symbols/native')
+    with temporary('check-benchmark-apk') as check:
+        (check/'android').symlink_to(tmp,target_is_directory=True)
+        run(['python3','-B','scripts/check_artifacts.py','android','--apps','--apps-root',check])
     return metadata,rows
 
 
@@ -199,11 +229,16 @@ def main():
     p.add_argument('--compare',action='store_true',help='Keep the immediately preceding same-platform measurement as baseline')
     p.add_argument('--device',help='iOS: booted simulator by default. Android: use the sole connected physical device, otherwise a temporary AVD; booted forces a temporary AVD')
     p.add_argument('--unassisted',action='store_true',help='Skip test GC/handle-count fence to reproduce automatic-reclamation pressure failures (512 MiB budget)')
+    p.add_argument('--isolates',action='store_true',help='Android root/background isolate comparison; MethodChannel main/serial TaskQueue and default/preallocated/reused FlexMap')
+    p.add_argument('--validation',action='store_true',help='Android same-APK paired all-source full wire validation on/off comparison')
     args=p.parse_args()
+    if args.validation and (args.platform!='android' or args.isolates or args.compare or args.unassisted):p.error('--validation requires controlled Android runs without --isolates/--compare')
+    if args.isolates and args.platform!='android':p.error('--isolates currently requires android')
+    if args.isolates and args.compare:p.error('--isolates has its own same-start root/background reference')
     if not 1<=args.runs<=10:p.error('--runs must be 1..10')
     if args.device is None:args.device='booted' if args.platform=='ios' else default_android_device()
     config=[APP/'ios/Flutter/Generated.xcconfig',APP/'ios/Flutter/flutter_export_environment.sh']
-    path=f'benchmarks/{args.platform}'
+    path=f'benchmarks/{args.platform}'+('-validation' if args.validation else '-isolates' if args.isolates else '')
     baseline=json.loads((OUT/path/'rpc.json').read_text()) if args.compare else None
     with app_build_lock(),temporary('mobile-benchmark') as tmp,latest_outputs([path]) as staged:
         saved={f:f.read_bytes() if f.exists() else None for f in config}
@@ -211,12 +246,12 @@ def main():
             run(['flutter','pub','get','--enforce-lockfile'],APP)
             run(['flutter','analyze'],APP);run(['flutter','test'],APP)
             metadata,rows=(ios_runs if args.platform=='ios' else android_runs)(tmp,args)
-            if args.platform=='android':
+            if args.platform=='android' and not args.isolates and not args.validation:
                 for row in rows:
                     topology=row['topology']
                     assert topology['caller_pid']==topology['native_pid'] and topology['remote_pid']!=topology['caller_pid']
                 metadata['rpc_rows_per_start']=418
-            else:metadata['rpc_rows_per_start']=323
+            else:metadata['rpc_rows_per_start']=56 if args.validation else RPC_ROWS if args.isolates else 323
             if args.unassisted:metadata['gc_policy']='Automatic collection only; no test GC requests or handle-count fence'
             report={'version':3,'platform':args.platform,'environment':metadata,'flutter':flutter_version(),
                 'host':{'architecture':os.uname().machine,'cpu':subprocess.check_output(['sysctl','-n','machdep.cpu.brand_string'],text=True).strip()},
@@ -228,7 +263,16 @@ def main():
                 baseline.pop('baseline',None);report['baseline']=baseline
                 report['baseline_same_device']=all(baseline['environment'].get(key)==metadata.get(key) for key in ['device','os_version','architecture','mode'])
                 if not report['baseline_same_device']:print('Baseline uses a different device or mode; do not infer optimization speedup from it',flush=True)
-            if args.platform=='android':report['summary']=android_summary(report)
+            if args.validation:
+                report['methodology']='Same Release APK, paired independent process starts with immutable data validation policy false/true in AB/BA order; effective process config checked. 23 fixtures x Map/List x default 256/preallocated wire size = 92 synchronous build rows/start, initial allocation included; 4 fixtures x MethodChannel/local FFI default/preallocated/reuse/remote default/preallocated/reuse x read-n/full materialization = 56 root-isolate RPC rows/start; caller/native/remote PID topology checked. Input generation, wire/checksum verification, warmup and collection fences outside timers; 600/150/60 samples by wire size, 30 warmups. Preallocation avoids byte-buffer growth only. Controls share cadence and APK. Publication, import and Inline/Shared receive share the same data validation policy. Per-start quantile medians, no quantile subtraction or claim of isolated validation duration.'
+                report['summary']=validation_summary(report)
+            elif args.isolates:
+                report['methodology']='23 same fixtures x 2 isolates x 5 modes x 2 consumption modes = 460 rows/start. RootIsolateToken + BackgroundIsolateBinaryMessenger; samples timed entirely in caller isolate, final reports alone cross SendPort; startup/discovery/thread probes untimed. Same Kotlin inline echo through MethodChannel default platform task runner, MethodChannel default serial background TaskQueue, or local FFI caller thread. Both MethodChannels share the same Kotlin echo handler and StandardMethodCodec; serial TaskQueue does not promise a fixed OS thread. Includes read-n getter or complete materialization; full echo checks and byte-identical capacity validation outside timers. Flex modes default 256, preallocated max(256, wire bytes), reuse; initial allocation included when building. 30 warmups; 600/150/60 samples by wire size; rotated case order and alternating first isolate per start; 20ms idle and controlled collection fence outside samples. Sequential awaits in both routes. Native daemon attachment reused to OS thread exit; background isolate may migrate OS threads. Median per-start quantiles, no quantile subtraction; no claim of isolated thread-switch/JNI cost or sustained throughput.'
+                report['summary']=isolate_summary(report)
+            elif args.platform=='android':report['summary']=android_summary(report)
+            if args.platform=='android':
+                shutil.copy2(tmp/'app-release.apk',staged/path/'app-release.apk')
+                shutil.copytree(tmp/'symbols',staged/path/'symbols')
             (staged/path/'rpc.json').write_text(json.dumps(report,indent=2)+'\n')
         finally:
             for file,content in saved.items():

@@ -18,6 +18,43 @@ enum DataContract {
   }
   static func run(_ load: (String) throws -> Data) throws {
     let flex = try Flex()
+    let absent = try flex.buildMap { _ in }
+    try require(absent.indexOf("") == -1)
+    let scalar = try flex.buildMap { m in
+      try m.putNull("null")
+      try m.putInt64("i", 42)
+      try m.putFloat64("f", 1.5)
+    }
+    for target in [absent, scalar] {
+      for index in [-1, target.length, Int.max] {
+        try fails(24) { _ = try target.typeAt(index) }
+        try fails(24) { _ = try target.isNullAt(index) }
+        try fails(24) { _ = try target.getInt64At(index) }
+        try fails(24) { _ = try target.getFloat64At(index) }
+        try fails(24) { _ = try target.getBoolAt(index) }
+        try fails(24) { _ = try target.getMapAt(index) }
+        try fails(24) { _ = try target.getListAt(index) }
+        try fails(24) { _ = try target.getStringAt(index) }
+        try fails(24) { _ = try target.getBytesAt(index) }
+        try fails(24) { _ = try target.getInt64ListAt(index) }
+        try fails(24) { _ = try target.getFloat64ListAt(index) }
+      }
+    }
+    let nullIndex = try scalar.indexOf("null")
+    try require(scalar.isNullAt(nullIndex))
+    try fails(22) { _ = try scalar.getInt64At(nullIndex) }
+    try fails(22) { _ = try scalar.getFloat64At(nullIndex) }
+    try fails(22) { _ = try scalar.getBoolAt(nullIndex) }
+    try fails(22) { _ = try scalar.getMapAt(nullIndex) }
+    try fails(22) { _ = try scalar.getListAt(nullIndex) }
+    try fails(22) { _ = try scalar.getStringAt(nullIndex) }
+    try fails(22) { _ = try scalar.getBytesAt(nullIndex) }
+    try fails(22) { _ = try scalar.getInt64ListAt(nullIndex) }
+    try fails(22) { _ = try scalar.getFloat64ListAt(nullIndex) }
+    try require(!scalar.isNullAt(scalar.indexOf("i")))
+    try fails(22) { _ = try scalar.getFloat64At(scalar.indexOf("i")) }
+    try fails(22) { _ = try scalar.getInt64At(scalar.indexOf("f")) }
+    try fails(25) { _ = try scalar.indexOf("bad\0key") }
     let query = try JSONSerialization.jsonObject(with: load("queries.json")) as! [String: Any]
     let keys = query["keys"] as! [String]
     let map = try flex.buildMap { m in
@@ -29,6 +66,7 @@ enum DataContract {
         try fails(code.uint32Value) { _ = try map.getInt64(k) }
         try fails(code.uint32Value) { _ = try map.getInt64(FlexKey(k)) }
         try require(!map.containsKey(k))
+        try require(map.indexOf(k) == -1 && map.indexOf(FlexKey(k)) == -1)
       } else {
         let v = (q["value"] as! NSNumber).int64Value
         try require(map.getInt64(k) == v)
@@ -47,6 +85,8 @@ enum DataContract {
     let sorted = keys.sorted { Array($0.utf8).lexicographicallyPrecedes(Array($1.utf8)) }
     for i in sorted.indices {
       try require(Array(map.keyAt(i).toString().utf8) == Array(sorted[i].utf8))
+      try require(map.indexOf(sorted[i]) == i && map.indexOf(FlexKey(sorted[i])) == i)
+      try require(map.getInt64At(i) == map.getInt64(sorted[i]))
     }
     let cases = try JSONSerialization.jsonObject(with: load("wire/cases.json")) as! [String: Any]
     for c in cases["cases"] as! [[String: Any]] {
@@ -362,34 +402,61 @@ enum DataContract {
     }
   }
   static func collection(_ m: FlexMap?, _ l: FlexList?, _ model: [Any]) throws {
+    try checkCollection(m, l, model, false)
+    try checkCollection(m, l, model, true)
+  }
+
+  static func checkCollection(_ m: FlexMap?, _ l: FlexList?, _ model: [Any], _ indexed: Bool) throws
+  {
     let values = model[1] as! [Any]
     try require((m?.length ?? l!.length) == values.count)
     for i in values.indices {
       let entry = m == nil ? nil : values[i] as? [Any]
       let k = entry?[0] as? String ?? ""
       let v = (entry?[1] ?? values[i]) as! [Any]
-      func isNull() throws -> Bool { try m != nil ? m!.isNull(k) : l!.isNull(i) }
+      let at = try m?.indexOf(k) ?? i
+      if let m = m {
+        try require(at >= 0 && m.indexOf(FlexKey(k)) == at)
+        try require(Array(m.keyAt(at).toString().utf8) == Array(k.utf8))
+        try require(m.typeAt(at) == m.typeOf(k))
+      }
+      func isNull() throws -> Bool {
+        try m != nil ? (indexed ? m!.isNullAt(at) : m!.isNull(k)) : l!.isNull(i)
+      }
       switch v[0] as! String {
       case "n": try require(isNull())
-      case "b": try require((m != nil ? m!.getBool(k) : l!.getBool(i)) == (v[1] as! Bool))
+      case "b":
+        try require(
+          (m != nil ? (indexed ? m!.getBoolAt(at) : m!.getBool(k)) : l!.getBool(i))
+            == (v[1] as! Bool))
       case "i":
-        try require((m != nil ? m!.getInt64(k) : l!.getInt64(i)) == (v[1] as! NSNumber).int64Value)
+        try require(
+          (m != nil ? (indexed ? m!.getInt64At(at) : m!.getInt64(k)) : l!.getInt64(i))
+            == (v[1] as! NSNumber).int64Value)
       case "f":
         try require(
-          (m != nil ? m!.getFloat64(k) : l!.getFloat64(i)) == (v[1] as! NSNumber).doubleValue)
+          (m != nil ? (indexed ? m!.getFloat64At(at) : m!.getFloat64(k)) : l!.getFloat64(i))
+            == (v[1] as! NSNumber).doubleValue)
       case "s":
-        let s = try m != nil ? m!.getString(k) : l!.getString(i)
+        let s = try m != nil ? (indexed ? m!.getStringAt(at) : m!.getString(k)) : l!.getString(i)
         try require(Array(s.toString().utf8) == Array((v[1] as! String).utf8))
       case "x":
-        let b = try m != nil ? m!.getBytes(k) : l!.getBytes(i)
+        let b = try m != nil ? (indexed ? m!.getBytesAt(at) : m!.getBytes(k)) : l!.getBytes(i)
         try require(b.toBytes() == (v[1] as! [UInt8]))
-      case "m": try collection(m != nil ? m!.getMap(k) : l!.getMap(i), nil, v)
-      case "l": try collection(nil, m != nil ? m!.getList(k) : l!.getList(i), v)
+      case "m":
+        try checkCollection(
+          m != nil ? (indexed ? m!.getMapAt(at) : m!.getMap(k)) : l!.getMap(i), nil, v, indexed)
+      case "l":
+        try checkCollection(
+          nil, m != nil ? (indexed ? m!.getListAt(at) : m!.getList(k)) : l!.getList(i), v, indexed)
       case "il":
-        let a = try m != nil ? m!.getInt64List(k) : l!.getInt64List(i)
+        let a =
+          try m != nil ? (indexed ? m!.getInt64ListAt(at) : m!.getInt64List(k)) : l!.getInt64List(i)
         try require(a.toList() == (v[1] as! [NSNumber]).map { $0.int64Value })
       case "fl":
-        let a = try m != nil ? m!.getFloat64List(k) : l!.getFloat64List(i)
+        let a =
+          try m != nil
+          ? (indexed ? m!.getFloat64ListAt(at) : m!.getFloat64List(k)) : l!.getFloat64List(i)
         try require(a.toList() == (v[1] as! [NSNumber]).map { $0.doubleValue })
       default: throw NSError(domain: "Unknown model", code: 1)
       }

@@ -29,7 +29,7 @@ internal object CoroutineAcceptance {
                     val entered = AtomicInteger()
                     try {
                         val registration =
-                            server.registerAsync("kotlin.coroutines", owner) { call ->
+                            server.registerCall("kotlin.coroutines", owner) { call ->
                                 check(Thread.currentThread().name == "flex-coroutine-handler")
                                 entered.incrementAndGet()
                                 when (call.method) {
@@ -56,7 +56,7 @@ internal object CoroutineAcceptance {
                             }
                         val job = owner.coroutineContext[Job]!!
                         val childCount = job.children.count()
-                        failure(10) { server.registerAsync("kotlin.coroutines", owner) { it.args } }
+                        failure(10) { server.registerCall("kotlin.coroutines", owner) { it.args } }
                         check(job.children.count() == childCount)
                         val connection = client.lookup("kotlin.coroutines")
                         // Main-safe suspension, caller resumes on its dispatcher, not the handler
@@ -94,13 +94,13 @@ internal object CoroutineAcceptance {
                             registration.unregister()
                             stopped.await()
                         }
-                        val query = server.register("kotlin.registration.query") { it.args }
+                        val query = server.registerCall("kotlin.registration.query") { it.args }
                         repeat(20) { index ->
                             coroutineScope {
                                 val name = "kotlin.canceled.registration.$index"
                                 val registering =
                                     async(start = CoroutineStart.UNDISPATCHED) {
-                                        server.registerAsync(name, owner) { it.args }
+                                        server.registerCall(name, owner) { it.args }
                                     }
                                 registering.cancelAndJoin()
                                 if (registering.isCancelled) failure(11) { client.lookup(name) }
@@ -117,7 +117,7 @@ internal object CoroutineAcceptance {
                         // Scope cancellation does not cancel an unrelated caller's coroutine.
                         started = CompletableDeferred()
                         stopped = CompletableDeferred()
-                        server.registerAsync("kotlin.scope", owner) {
+                        server.registerCall("kotlin.scope", owner) {
                             started.complete(Unit)
                             try {
                                 awaitCancellation()
@@ -136,12 +136,12 @@ internal object CoroutineAcceptance {
                         // Includes the path where the canceled scope never starts a handler body.
                         failure(31) { scoped.call("wait", args) }
                         try {
-                            server.registerAsync("kotlin.invalid.scope", owner) { it.args }
+                            server.registerCall("kotlin.invalid.scope", owner) { it.args }
                             error("Canceled scope accepted")
                         } catch (_: CancellationException) {}
                         // Every synchronous handler executes on the thread that calls Core.
                         val sync =
-                            server.register("kotlin.same.thread") {
+                            server.registerCall("kotlin.same.thread") {
                                 check(Thread.currentThread().name == "flex-coroutine-handler")
                                 it.args
                             }
@@ -165,7 +165,7 @@ internal object CoroutineAcceptance {
         try {
             var started = CompletableDeferred<Unit>()
             var stopped = CompletableDeferred<Unit>()
-            server.registerAsync("kotlin.close", owner) { call ->
+            server.registerCall("kotlin.close", owner) { call ->
                 if (call.method == "echo") {
                     yield()
                     call.args
@@ -211,7 +211,9 @@ internal object CoroutineAcceptance {
                         try {
                             flex.lookup("kotlin.same.thread")
                         } catch (error: FlexRpcFailure) {
-                            check(error.code in listOf(11, 34))
+                            check(error.code in listOf(11, 34)) {
+                                "lookup/close race returned ${error.code}: $error"
+                            }
                         }
                     }
                     val close = async { flex.close() }

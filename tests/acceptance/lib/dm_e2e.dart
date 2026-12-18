@@ -23,7 +23,9 @@ Future<void> expectFailure(int code, FutureOr<FlexMap> Function() call) async {
 Future<void> dmE2e(String corePath) async {
   final directory = File(Platform.resolvedExecutable).parent.parent;
   final library = DynamicLibrary.open(
-    '${directory.path}/Frameworks/libflex_dm_test.dylib',
+    Platform.isAndroid
+        ? 'libflex_dm_test.so'
+        : '${directory.path}/Frameworks/libflex_dm_test.dylib',
   );
   final start = library
       .lookupFunction<
@@ -43,7 +45,7 @@ Future<void> dmE2e(String corePath) async {
 
   final binding = BootstrapBinding();
   final host = await binding.command(
-    1,
+    Platform.isAndroid ? 8 : 1,
     input: {
       'realm': 'dm.flutter.e2e',
       'role': 'host',
@@ -54,7 +56,12 @@ Future<void> dmE2e(String corePath) async {
   final flex = Flex();
   final ready = Completer<void>();
   var reverseCalls = 0;
-  await flex.register('flutter.e2e', (call) async {
+  await flex.registerStream('flutter.stream', (call, output) async {
+    for (var i = 0; i < 3; i++) {
+      await output.send(call.args);
+    }
+  });
+  await flex.registerCall('flutter.e2e', (call) async {
     switch (call.method) {
       case 'echo':
         reverseCalls++;
@@ -67,6 +74,11 @@ Future<void> dmE2e(String corePath) async {
         );
         return call.args;
       case 'dmReady':
+        if (Platform.isAndroid) {
+          check(call.args.getBool('jniChecked'), 'DM JNI validation missing');
+          // ignore: avoid_print
+          print('FLEX_DM_JNI_PASS');
+        }
         ready.complete();
         return call.args;
       default:
@@ -109,6 +121,27 @@ Future<void> dmE2e(String corePath) async {
       Uint8List.fromList(List.generate(256 << 10, (i) => i & 255)),
     );
   });
+  final dmStream = await flex.lookup('dm.stream');
+  final stream = await dmStream.openStream('normal', args);
+  final streamMaps = await stream.messages.toList();
+  await stream.done;
+  check(
+    streamMaps.length == 3 &&
+        streamMaps.every((map) => map.getBytes('blob').length == 256 << 10),
+    'DM to Flutter stream payload',
+  );
+  final failed = await dmStream.openStream('throw', empty);
+  try {
+    await failed.messages.drain<void>();
+    throw StateError('Expected DM stream error');
+  } on FlexRpcFailure catch (error) {
+    check(
+      error.code == 9007 && error.remoteStackTrace == 'dm-stream:42',
+      'DM stream error details',
+    );
+  }
+  // ignore: avoid_print
+  print('FLEX_DM_STREAM_PASS');
   FlexMap? retained;
   for (final method in ['echo', 'async', 'reverse']) {
     final pending = dm.call(method, args);
@@ -161,7 +194,11 @@ Future<void> dmE2e(String corePath) async {
   final snapshot = (await binding.command(8)).data as Map;
   check((snapshot['rpc'] as Map)['requests'] == 0, 'RPC request leak');
   check((snapshot['rpc'] as Map)['connections'] == 0, 'RPC connection leak');
-  await binding.command(7, handle: host.handle);
+  if (Platform.isAndroid) {
+    await FlexRuntime().shutdown();
+  } else {
+    await binding.command(7, handle: host.handle);
+  }
   // ignore: avoid_print
   print('FLEX_DM_E2E_PASS');
 }

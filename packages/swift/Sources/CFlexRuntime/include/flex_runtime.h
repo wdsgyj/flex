@@ -113,12 +113,17 @@ uint32_t flex_builder_container(uint64_t builder, const FlexSelect *selection, u
 /* Local RPC adapter ABI. Callback trampolines have process lifetime; user is
  * numeric, never a borrowed foreign object. dart=1 uses Dart_PostCObject with
  * user=SendPort.nativePort. A closed Dart port safely rejects notification.
- * op: 1 prepare registration(a=context), 2 abandon(a=context,b=registration),
+ * op: 1 prepare registration(a=context,b=0 call/1 stream), 2 abandon(a=context,b=registration),
  * 3 drop connection(a), 4 prepare call(a=context,b=connection,c=map),
  * 5 start(a=request,b=timeout ms,text=method), 6 take(a=request),
  * 7 complete(a=request,b=error or 0,c=result/error details map borrowed), 8 cancel(a),
  * start returns out=1 for async-only remote calls, otherwise 0. Bindings must
  * not take remote results inline even if already complete.
+ * 11 prepare stream(a=context,b=connection,c=map),
+ * 12 configure/open(a=request,b=timeout ms,text=method), 13 start stream(a=request,text=method),
+ * 14 send(a=request,c=map borrowed),15 accept(a=request),16 handoff status(a=request),
+ * 17 finish stream(a=request). Only one stream handoff may be in flight (Pending=30).
+ * 39 invocation mode mismatch;40 StreamClosed.
  * 9 cancellation status(a), 10 invocation acquired(a=request). Pending=30; 31 canceled,32 deadline,33 endpoint
  * gone,34 context closed,35 unknown method,36 handler failure,37 unavailable,38 outcome unknown after submission.
  * take transfers one owned data token on success. On failure, out may transfer
@@ -126,7 +131,8 @@ uint32_t flex_builder_container(uint64_t builder, const FlexSelect *selection, u
  * means no details. Always consume/release a nonzero out, including failures.
  * complete errors may omit details with c=0; late completion borrows only.
  * Event kind 0 empty,1 invocation (owned args),2 completion (take separately),
- * 3 retired handler (registration). Acquire the foreign handler before op 10.
+ * 3 retired handler (registration),4 stream invocation,5 stream data (owned args),
+ * 6 accepted,7 producer stop,8 stream ready. Acquire the foreign handler before op 10.
  */
 typedef struct FlexRpcEvent {
     uint64_t request, registration, args;
@@ -146,7 +152,9 @@ uint32_t flex_rpc_event(uint64_t context, uint64_t request, FlexRpcEvent *out,
  * binding, never user-visible. reserve may relocate: discard all old pointers
  * and views before calling it. Preserve offsets only. Commit/abort consume the
  * token; discard ALL mutable aliases before either call and never write again.
- * commit validates the wire and consumes the lease even on failure. A null
+ * commit checks length/root and consumes the lease even on failure. Our builders
+ * must enforce wire correctness; resources.data.validate_data enables
+ * the optional full wire validation (default false for every source). A null
  * output is an argument error and does not consume. Output structs must not
  * alias writable storage. Thread exit abandons remaining leases.
  * capacity is writable initialized bytes; metadata is the reserved conservative
@@ -168,12 +176,12 @@ uint32_t flex_writer_reserve(uint64_t token, uint64_t bytes, uint64_t metadata, 
 uint32_t flex_writer_commit(uint64_t token, uint64_t length, uint64_t *out_handle);
 uint32_t flex_writer_abort(uint64_t token);
 
-/* Binding-only immutable policy snapshot, thirteen uint64_t entries:
+/* Binding-only immutable policy snapshot, fourteen uint64_t entries:
  * max_bytes, max_depth, max_elements, max_work, metadata_bytes,
  * initial_metadata_bytes, method_bytes, call_timeout_ms,
- * debug_default_rows, debug_default_timeout_ms, bootstrap_binding_workers, error_message_bytes, error_stack_bytes.
+ * debug_default_rows, debug_default_timeout_ms, bootstrap_binding_workers, error_message_bytes, error_stack_bytes, stream_sends.
  * Capture once per builder/owner. Pre-initialization reads return defaults. */
-uint32_t flex_resource_limits(uint64_t out[13]);
+uint32_t flex_resource_limits(uint64_t out[14]);
 
 #ifdef __cplusplus
 }

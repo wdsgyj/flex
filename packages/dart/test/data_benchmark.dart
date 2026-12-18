@@ -16,6 +16,7 @@ final class DataBenchmark {
   final ascii = 'field_063';
   final unicode = '设置😀_063';
   late final FlexKey asciiKey, unicodeKey;
+  late final int asciiIndex, unicodeIndex;
   late final FlexInt64List numbers;
   final normal = <String, int>{};
 
@@ -32,6 +33,8 @@ final class DataBenchmark {
     });
     asciiKey = FlexKey(ascii);
     unicodeKey = FlexKey(unicode);
+    asciiIndex = map.indexOf(ascii);
+    unicodeIndex = map.indexOf(unicode);
     numbers = map.getInt64List('numbers');
   }
 
@@ -42,6 +45,9 @@ final class DataBenchmark {
     'unicode',
     'prepared-ascii',
     'prepared-unicode',
+    'indexed-ascii',
+    'indexed-unicode',
+    'locate-read',
     'typed-list',
     'string-view',
     'string-convert',
@@ -80,6 +86,21 @@ final class DataBenchmark {
       case 'prepared-unicode':
         for (var i = 0; i < n; i++) {
           sum += map.getInt64(unicodeKey);
+          consume(sum);
+        }
+      case 'indexed-ascii':
+        for (var i = 0; i < n; i++) {
+          sum += map.getInt64At(asciiIndex);
+          consume(sum);
+        }
+      case 'indexed-unicode':
+        for (var i = 0; i < n; i++) {
+          sum += map.getInt64At(unicodeIndex);
+          consume(sum);
+        }
+      case 'locate-read':
+        for (var i = 0; i < n; i++) {
+          sum += map.getInt64At(map.indexOf(ascii));
           consume(sum);
         }
       case 'typed-list':

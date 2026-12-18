@@ -3,6 +3,7 @@
 
 import argparse
 import hashlib
+import json
 import os
 import pathlib
 import shutil
@@ -114,6 +115,19 @@ def swift(files, check):
             raise RuntimeError("Swift formatting required:\n" + "\n".join(changed))
 
 
+def rust(files, check):
+    run(["cargo", "fmt", "--all", *(["--", "--check"] if check else [])])
+    # Cargo fmt does not visit standalone Android/benchmark fixtures.
+    metadata = json.loads(subprocess.check_output(
+        ["cargo", "metadata", "--no-deps", "--format-version", "1"], cwd=ROOT))
+    members = [pathlib.Path(p["manifest_path"]).parent for p in metadata["packages"]
+               if p["id"] in metadata["workspace_members"]]
+    standalone = [p for p in files if not any(p.is_relative_to(member) for member in members)]
+    if standalone:
+        run(["rustfmt", "--edition", metadata["packages"][0]["edition"],
+             *(["--check"] if check else []), *standalone])
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true", help="fail if formatting would change a source file")
@@ -127,7 +141,7 @@ def main():
             continue
         print(f"{'Check' if args.check else 'Format'} {language}: {len(selected)} files", flush=True)
         if language == "rust":
-            run(["cargo", "fmt", "--all", *(["--", "--check"] if args.check else [])])
+            rust(selected, args.check)
         elif language == "dart":
             run(["dart", "format", *(["--output=none", "--set-exit-if-changed"] if args.check else []), *selected])
         elif language == "swift":
@@ -143,7 +157,7 @@ def main():
                 elif language == "swift":
                     swift(selected, False)
                 else:
-                    run(["cargo", "fmt", "--all"])
+                    rust(selected, False)
                 space_declarations(selected, language, True)
     print("FORMAT_CHECK_PASS" if args.check else "FORMAT_PASS", flush=True)
 

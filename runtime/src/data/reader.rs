@@ -95,6 +95,9 @@ impl View {
 
     pub(crate) fn storage(storage: Box<dyn Storage>, limits: Limits) -> Result<Self> {
         let limits = limits.check()?;
+        if storage.bytes().len() > limits.max_bytes {
+            return Err(Error::ResourceExhausted);
+        }
         let capacity = if storage.accounted() {
             None
         } else {
@@ -103,7 +106,11 @@ impl View {
                     .map_err(|_| Error::ResourceExhausted)?,
             )
         };
-        let node = wire::validate(storage.bytes(), limits)?;
+        let node = if crate::resources::current().data.validate_data {
+            wire::validate(storage.bytes(), limits)?
+        } else {
+            wire::root(storage.bytes())?
+        };
         static NEXT: AtomicU64 = AtomicU64::new(1);
         let id = NEXT.fetch_add(1, Ordering::Relaxed);
         let ticket = capacity
@@ -324,6 +331,77 @@ collection!(FlexMap, &str, selected, Map);
 collection!(FlexList, usize, child_node, List);
 
 impl FlexMap {
+    /// Position in this Map's UTF-8 key order; None if absent.
+    pub fn index_of(&self, key: &str) -> Result<Option<usize>> {
+        match self.0.index(key) {
+            Ok(index) => Ok(Some(index)),
+            Err(Error::MissingKey) => Ok(None),
+            Err(error) => Err(error),
+        }
+    }
+
+    pub fn type_at(&self, index: usize) -> Result<FlexType> {
+        Ok(self.0.child_node(index)?.ty)
+    }
+
+    pub fn is_null_at(&self, index: usize) -> Result<bool> {
+        Ok(self.type_at(index)? == FlexType::Null)
+    }
+
+    pub fn get_int64_at(&self, index: usize) -> Result<i64> {
+        self.0.int(self.0.child_node(index)?)
+    }
+
+    pub fn get_float64_at(&self, index: usize) -> Result<f64> {
+        self.0.float(self.0.child_node(index)?)
+    }
+
+    pub fn get_bool_at(&self, index: usize) -> Result<bool> {
+        self.0.boolean(self.0.child_node(index)?)
+    }
+
+    pub fn get_map_at(&self, index: usize) -> Result<FlexMap> {
+        Ok(FlexMap(
+            self.0
+                .typed_child(self.0.child_node(index)?, FlexType::Map)?,
+        ))
+    }
+
+    pub fn get_list_at(&self, index: usize) -> Result<FlexList> {
+        Ok(FlexList(
+            self.0
+                .typed_child(self.0.child_node(index)?, FlexType::List)?,
+        ))
+    }
+
+    pub fn get_string_at(&self, index: usize) -> Result<FlexString> {
+        Ok(FlexString(self.0.typed_child(
+            self.0.child_node(index)?,
+            FlexType::String,
+        )?))
+    }
+
+    pub fn get_bytes_at(&self, index: usize) -> Result<FlexBytes> {
+        Ok(FlexBytes(
+            self.0
+                .typed_child(self.0.child_node(index)?, FlexType::Bytes)?,
+        ))
+    }
+
+    pub fn get_int64_list_at(&self, index: usize) -> Result<FlexInt64List> {
+        Ok(FlexInt64List(self.0.typed_child(
+            self.0.child_node(index)?,
+            FlexType::Int64List,
+        )?))
+    }
+
+    pub fn get_float64_list_at(&self, index: usize) -> Result<FlexFloat64List> {
+        Ok(FlexFloat64List(self.0.typed_child(
+            self.0.child_node(index)?,
+            FlexType::Float64List,
+        )?))
+    }
+
     pub fn contains_key(&self, key: &str) -> Result<bool> {
         match self.0.index(key) {
             Ok(_) => Ok(true),

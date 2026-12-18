@@ -2,13 +2,14 @@ package dev.flex.flex_acceptance
 
 import dev.flex.runtime.*
 import kotlinx.coroutines.*
+import kotlinx.coroutines.flow.collect
 
 object RpcAcceptance {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Default)
 
     suspend fun install(): Flex {
         val flex = Flex()
-        flex.register("platform.rpc") { call ->
+        flex.registerCall("platform.rpc") { call ->
             when (call.method) {
                 "echo" -> call.args
                 "throw" -> throw IllegalStateException("unexpected native failure")
@@ -18,7 +19,7 @@ object RpcAcceptance {
             }
         }
 
-        flex.registerAsync("platform.async", scope) { call ->
+        flex.registerCall("platform.async", scope) { call ->
             when (call.method) {
                 "throwAsync" -> {
                     delay(1)
@@ -42,6 +43,19 @@ object RpcAcceptance {
                     call.args
                 }
                 else -> throw FlexRpcFailure.unknownMethod
+            }
+        }
+        flex.registerStream("platform.stream", scope) { call, output ->
+            if (call.method == "throw")
+                throw FlexRpcFailure(9004, "stream remote failure", "stream-origin:42")
+            if (call.method == "reverse") {
+                val stream = flex.lookup("dart.stream").openStream("normal", call.args)
+                var count = 0L
+                stream.messages.collect { count++ }
+                stream.awaitDone()
+                output.send(flex.buildMap { it.putInt64("count", count) })
+            } else {
+                repeat(3) { output.send(call.args) }
             }
         }
         return flex
@@ -74,7 +88,7 @@ object RpcAcceptance {
             check(failure.stackTraceToString().contains(failure.remoteStackTrace))
         }
         // UTF-8 truncation and suspend errors use the same runtime failure path.
-        flex.registerAsync("kotlin.error", scope) {
+        flex.registerCall("kotlin.error", scope) {
             throw FlexRpcFailure(9005, "😀".repeat(40000), "中文😀".repeat(40000))
         }
 
@@ -93,16 +107,16 @@ object RpcAcceptance {
             check(pending.isCancelled)
         }
         error(32) { dart.call("async", args, timeoutMillis = 1) }
-        flex.registerAsync("kotlin.suspend", scope) { call -> dart.call("echo", call.args) }
+        flex.registerCall("kotlin.suspend", scope) { call -> dart.call("echo", call.args) }
         check(flex.lookup("kotlin.suspend").call("echo", args).getInt64("n") == 42L)
         CoroutineAcceptance.run(flex, args)
         val temporary = Flex()
-        val registration = temporary.register("kotlin.temporary") { it.args }
+        val registration = temporary.registerCall("kotlin.temporary") { it.args }
         val old = flex.lookup("kotlin.temporary")
         val retained = old.call("echo", args).getMap("child")
         registration.unregister()
         error(33) { old.call("echo", args) }
-        temporary.register("kotlin.temporary") { it.args }
+        temporary.registerCall("kotlin.temporary") { it.args }
         error(33) { old.call("echo", args) }
         temporary.close()
         check(retained.getString("s").toString() == "retained")
